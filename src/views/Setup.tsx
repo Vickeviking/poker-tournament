@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { useStore, type BlindLevel, formatChips } from '../store';
+import { useStore, type BlindLevel, formatChips, generateBlindStructure } from '../store';
 
 const NumberField = ({
   label,
@@ -76,6 +76,13 @@ const Section = ({
   </section>
 );
 
+const formatHours = (min: number): string => {
+  const h = Math.floor(min / 60);
+  const m = min % 60;
+  if (m === 0) return `${h}h`;
+  return `${h}h ${m}m`;
+};
+
 export default function Setup() {
   const config = useStore((s) => s.config);
   const players = useStore((s) => s.players);
@@ -85,35 +92,23 @@ export default function Setup() {
   const renamePlayer = useStore((s) => s.renamePlayer);
   const startTournament = useStore((s) => s.startTournament);
   const fullReset = useStore((s) => s.fullReset);
+  const regenerateBlinds = useStore((s) => s.regenerateBlinds);
 
   const [newName, setNewName] = useState('');
 
   const chipsPerKr = config.buyInKr > 0 ? config.startingStackChips / config.buyInKr : 0;
 
+  const setDuration = (totalMin: number, perLevel: number) => {
+    setConfig({
+      totalDurationMin: totalMin,
+      minPerLevel: perLevel,
+      blindStructure: generateBlindStructure(totalMin, perLevel),
+    });
+  };
+
   const updateBlind = (idx: number, patch: Partial<BlindLevel>) => {
     const next = config.blindStructure.map((b, i) => (i === idx ? { ...b, ...patch } : b));
     setConfig({ blindStructure: next });
-  };
-  const addBlindLevel = () => {
-    const last = config.blindStructure[config.blindStructure.length - 1] ?? {
-      smallBlind: 25, bigBlind: 50, ante: 0, durationMin: 15,
-    };
-    const sb = last.isBreak ? 25 : last.smallBlind * 2;
-    const bb = last.isBreak ? 50 : last.bigBlind * 2;
-    setConfig({
-      blindStructure: [
-        ...config.blindStructure,
-        { smallBlind: sb, bigBlind: bb, ante: last.ante, durationMin: last.durationMin },
-      ],
-    });
-  };
-  const addBreak = () => {
-    setConfig({
-      blindStructure: [
-        ...config.blindStructure,
-        { smallBlind: 0, bigBlind: 0, ante: 0, durationMin: 10, isBreak: true },
-      ],
-    });
   };
   const removeLevel = (idx: number) => {
     setConfig({ blindStructure: config.blindStructure.filter((_, i) => i !== idx) });
@@ -130,6 +125,7 @@ export default function Setup() {
   const payoutSum = config.payoutPercents.reduce((a, b) => a + b, 0);
 
   const canStart = players.length >= 2 && payoutSum === 100;
+  const generatedLength = config.blindStructure.reduce((a, b) => a + b.durationMin, 0);
 
   return (
     <div className="h-full w-full overflow-y-auto">
@@ -182,7 +178,7 @@ export default function Setup() {
                   placeholder="kr"
                 />
                 <NumberField
-                  label="Buy-in"
+                  label="Buy-in (the unit)"
                   value={config.buyInKr}
                   suffix={config.currency}
                   onChange={(v) => setConfig({ buyInKr: v })}
@@ -194,6 +190,21 @@ export default function Setup() {
                   step={100}
                   onChange={(v) => setConfig({ startingStackChips: v })}
                 />
+                <NumberField
+                  label="Min rebuy"
+                  value={config.minRebuyKr}
+                  suffix={config.currency}
+                  onChange={(v) => setConfig({ minRebuyKr: v })}
+                />
+                <label className="flex flex-col gap-1.5 text-xs uppercase tracking-[0.2em] text-ink-400">
+                  <span>Rebuys close at (Stockholm)</span>
+                  <input
+                    type="time"
+                    value={config.rebuyCutoffTime}
+                    onChange={(e) => setConfig({ rebuyCutoffTime: e.target.value })}
+                    className="w-full rounded-xl bg-ink-900/80 border border-ink-700/60 px-4 py-3 text-2xl font-display tabular-nums text-white focus:outline-none focus:border-glow-400/70 focus:ring-2 focus:ring-glow-500/30 transition"
+                  />
+                </label>
               </div>
               <div className="mt-5 rounded-xl bg-ink-900/40 border border-glow-500/20 px-5 py-3 flex items-center justify-between">
                 <span className="text-xs uppercase tracking-widest text-ink-400">Chip ratio</span>
@@ -205,59 +216,53 @@ export default function Setup() {
               </div>
             </Section>
 
-            <Section title="Rebuys & Add-on" subtitle="When players bust, how do they get back in?">
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <Section
+              title="Length & blinds"
+              subtitle="Pick how long you want to play — the blind structure regenerates to fit."
+            >
+              <div className="grid grid-cols-1 md:grid-cols-3 gap-3 mb-5">
+                <div>
+                  <label className="text-xs uppercase tracking-[0.2em] text-ink-400">Tournament length</label>
+                  <div className="flex items-center gap-3 mt-2">
+                    <input
+                      type="range"
+                      min={60}
+                      max={720}
+                      step={15}
+                      value={config.totalDurationMin}
+                      onChange={(e) => setDuration(Number(e.target.value), config.minPerLevel)}
+                      className="flex-1 accent-glow-500"
+                    />
+                    <span className="font-display tabular-nums text-2xl text-white w-24 text-right">
+                      {formatHours(config.totalDurationMin)}
+                    </span>
+                  </div>
+                </div>
                 <NumberField
-                  label="Rebuy cost"
-                  value={config.rebuyKr}
-                  suffix={config.currency}
-                  onChange={(v) => setConfig({ rebuyKr: v })}
+                  label="Minutes per level"
+                  value={config.minPerLevel}
+                  suffix="min"
+                  onChange={(v) => setDuration(config.totalDurationMin, Math.max(5, v))}
                 />
-                <NumberField
-                  label="Rebuy stack"
-                  value={config.rebuyChips}
-                  suffix="chips"
-                  step={100}
-                  onChange={(v) => setConfig({ rebuyChips: v })}
-                />
-                <NumberField
-                  label="Max rebuys per player"
-                  value={config.rebuyLimit}
-                  onChange={(v) => setConfig({ rebuyLimit: v })}
-                />
-                <NumberField
-                  label="Rebuy ends after level"
-                  value={config.rebuyEndLevel}
-                  onChange={(v) => setConfig({ rebuyEndLevel: v })}
-                />
-                <NumberField
-                  label="Add-on cost"
-                  value={config.addOnKr}
-                  suffix={config.currency}
-                  onChange={(v) => setConfig({ addOnKr: v })}
-                />
-                <NumberField
-                  label="Add-on stack"
-                  value={config.addOnChips}
-                  suffix="chips"
-                  step={100}
-                  onChange={(v) => setConfig({ addOnChips: v })}
-                />
+                <div className="flex items-end">
+                  <button
+                    onClick={regenerateBlinds}
+                    className="w-full px-4 py-3 rounded-xl border border-glow-500/40 text-glow-400 hover:bg-glow-500/10 transition text-sm uppercase tracking-widest font-semibold"
+                  >
+                    ↻ Regenerate blinds
+                  </button>
+                </div>
               </div>
-              <label className="mt-5 inline-flex items-center gap-3 select-none cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={config.addOnEnabled}
-                  onChange={(e) => setConfig({ addOnEnabled: e.target.checked })}
-                  className="h-5 w-5 accent-glow-500"
-                />
-                <span className="text-sm uppercase tracking-widest text-ink-400">Enable add-on checkpoint</span>
-              </label>
-            </Section>
 
-            <Section title="Blind structure" subtitle="All values shown in chips. Doubles per level by default.">
-              <div className="space-y-2">
-                <div className="grid grid-cols-[40px_1fr_1fr_1fr_1fr_40px] gap-3 text-[10px] uppercase tracking-widest text-ink-400 px-3">
+              <div className="rounded-xl bg-ink-900/30 border border-ink-700/30 px-4 py-2 mb-4 flex justify-between text-sm">
+                <span className="text-ink-400 uppercase tracking-widest text-xs">Generated</span>
+                <span className="font-display tabular-nums text-white">
+                  {config.blindStructure.length} levels · {formatHours(generatedLength)}
+                </span>
+              </div>
+
+              <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
+                <div className="grid grid-cols-[40px_1fr_1fr_1fr_1fr_40px] gap-3 text-[10px] uppercase tracking-widest text-ink-400 px-3 sticky top-0 bg-ink-900/80 backdrop-blur py-2 z-10">
                   <span>#</span>
                   <span>Small blind</span>
                   <span>Big blind</span>
@@ -316,20 +321,6 @@ export default function Setup() {
                     </button>
                   </div>
                 ))}
-                <div className="flex gap-3 pt-3">
-                  <button
-                    onClick={addBlindLevel}
-                    className="px-4 py-2 rounded-lg border border-glow-500/40 text-glow-400 text-xs uppercase tracking-widest hover:bg-glow-500/10 transition"
-                  >
-                    + Add level
-                  </button>
-                  <button
-                    onClick={addBreak}
-                    className="px-4 py-2 rounded-lg border border-gold-500/40 text-gold-400 text-xs uppercase tracking-widest hover:bg-gold-500/10 transition"
-                  >
-                    + Add break
-                  </button>
-                </div>
               </div>
             </Section>
           </div>

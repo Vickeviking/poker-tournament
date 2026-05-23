@@ -2,7 +2,6 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { useStore } from './store';
 import Setup from './views/Setup';
 import Dashboard from './views/Dashboard';
-import AddonCheckpoint from './views/AddonCheckpoint';
 
 export default function App() {
   const phase = useStore((s) => s.phase);
@@ -23,7 +22,7 @@ export default function App() {
             <Setup />
           </motion.div>
         )}
-        {(phase === 'running' || phase === 'addon-checkpoint' || phase === 'finished') && (
+        {(phase === 'running' || phase === 'finished') && (
           <motion.div
             key="dashboard"
             initial={{ opacity: 0, scale: 0.98 }}
@@ -35,9 +34,6 @@ export default function App() {
             <Dashboard />
           </motion.div>
         )}
-      </AnimatePresence>
-      <AnimatePresence>
-        {phase === 'addon-checkpoint' && <AddonCheckpoint key="checkpoint" />}
       </AnimatePresence>
     </div>
   );

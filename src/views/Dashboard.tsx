@@ -5,12 +5,31 @@ import {
   computePrizePool,
   computePayouts,
   playerContribution,
+  playerContributionMultiples,
+  playerRebuyTotal,
   formatTime,
   formatChips,
+  formatMultiples,
+  stockholmHHMM,
+  minutesUntilCutoff,
 } from '../store';
 
 const PLACE_LABEL = (n: number) =>
   n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`;
+
+const useFullscreen = () => {
+  const [isFs, setIsFs] = useState(false);
+  useEffect(() => {
+    const h = () => setIsFs(!!document.fullscreenElement);
+    document.addEventListener('fullscreenchange', h);
+    return () => document.removeEventListener('fullscreenchange', h);
+  }, []);
+  const toggle = () => {
+    if (document.fullscreenElement) document.exitFullscreen?.();
+    else document.documentElement.requestFullscreen?.();
+  };
+  return { isFs, toggle };
+};
 
 export default function Dashboard() {
   const config = useStore((s) => s.config);
@@ -20,7 +39,6 @@ export default function Dashboard() {
   const levelEndsAt = useStore((s) => s.levelEndsAt);
   const levelRemainingMs = useStore((s) => s.levelRemainingMs);
   const isPaused = useStore((s) => s.isPaused);
-  const checkpointShown = useStore((s) => s.checkpointShown);
 
   const pause = useStore((s) => s.pause);
   const resume = useStore((s) => s.resume);
@@ -29,15 +47,14 @@ export default function Dashboard() {
   const addMinute = useStore((s) => s.addMinute);
   const subMinute = useStore((s) => s.subMinute);
   const rebuy = useStore((s) => s.rebuy);
-  const undoRebuy = useStore((s) => s.undoRebuy);
+  const undoLastRebuy = useStore((s) => s.undoLastRebuy);
   const eliminate = useStore((s) => s.eliminate);
   const unEliminate = useStore((s) => s.unEliminate);
-  const setAddOnDecision = useStore((s) => s.setAddOnDecision);
   const resetTournament = useStore((s) => s.resetTournament);
-  const reopenCheckpoint = useStore((s) => s.reopenCheckpoint);
 
   const [now, setNow] = useState(Date.now());
   const [showControls, setShowControls] = useState(false);
+  const { isFs, toggle: toggleFs } = useFullscreen();
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250);
@@ -56,22 +73,9 @@ export default function Dashboard() {
   const pool = computePrizePool(config, players);
   const payouts = computePayouts(pool, config.payoutPercents);
 
-  const totalRebuys = players.reduce((acc, p) => acc + p.rebuys, 0);
-  const totalAddons = players.filter((p) => p.addOnUsed).length;
+  const totalRebuys = players.reduce((acc, p) => acc + p.rebuys.length, 0);
+  const totalRebuyKr = players.reduce((acc, p) => acc + playerRebuyTotal(p), 0);
   const alive = players.filter((p) => !p.eliminated).length;
-
-  // checkpoint trigger
-  useEffect(() => {
-    if (!config.addOnEnabled) return;
-    if (checkpointShown) return;
-    if (phase !== 'running') return;
-    // level index is 0-based; rebuyEndLevel is 1-based
-    if (currentLevelIndex + 1 >= config.rebuyEndLevel) {
-      // pause and open checkpoint
-      if (!isPaused) pause();
-      useStore.setState({ phase: 'addon-checkpoint' });
-    }
-  }, [currentLevelIndex, phase, checkpointShown, config.addOnEnabled, config.rebuyEndLevel, isPaused, pause]);
 
   // level-end transition
   const [levelFlash, setLevelFlash] = useState(false);
@@ -84,9 +88,6 @@ export default function Dashboard() {
     }
   }, [remainingMs, isPaused, levelEndsAt, phase, nextLevel]);
 
-  const urgent = !isPaused && remainingMs > 0 && remainingMs < 60_000;
-  const isBreak = currentLevel?.isBreak;
-
   const tournamentOver = alive <= 1 && players.length > 1;
   useMemo(() => {
     if (tournamentOver && phase !== 'finished') {
@@ -94,12 +95,38 @@ export default function Dashboard() {
     }
   }, [tournamentOver, phase]);
 
+  const urgent = !isPaused && remainingMs > 0 && remainingMs < 60_000;
+  const isBreak = currentLevel?.isBreak;
+
+  // Stockholm clock + cutoff
+  const sthlmNow = stockholmHHMM(new Date(now));
+  const minsToCutoff = minutesUntilCutoff(config.rebuyCutoffTime, new Date(now));
+  const rebuyOpen = minsToCutoff != null && minsToCutoff > 0;
+  const cutoffSoon = rebuyOpen && minsToCutoff! <= 10;
+  const cutoffLabel = !rebuyOpen
+    ? 'Rebuys closed'
+    : minsToCutoff! >= 60
+    ? `Rebuys close ${config.rebuyCutoffTime} · ${Math.floor(minsToCutoff! / 60)}h ${minsToCutoff! % 60}m left`
+    : `Rebuys close ${config.rebuyCutoffTime} · ${minsToCutoff}m left`;
+
+  const handleRebuy = (id: string, name: string) => {
+    const def = String(config.minRebuyKr);
+    const raw = window.prompt(`Rebuy amount for ${name} (min ${config.minRebuyKr} ${config.currency}):`, def);
+    if (raw == null) return;
+    const n = Number(raw);
+    if (!Number.isFinite(n) || n < config.minRebuyKr) {
+      window.alert(`Min rebuy is ${config.minRebuyKr} ${config.currency}`);
+      return;
+    }
+    rebuy(id, n);
+  };
+
   return (
     <div className="h-full w-full flex flex-col">
       {/* TOP BAR */}
-      <header className="px-8 py-4 flex items-center justify-between border-b border-ink-700/30">
+      <header className="px-8 py-4 flex items-center justify-between border-b border-ink-700/30 flex-wrap gap-3">
         <div className="flex items-center gap-4">
-          <div className="h-2 w-2 rounded-full bg-emerald-glow anim-pulse-slow shadow-[0_0_12px_rgba(52,211,153,0.8)]" />
+          <div className="h-2 w-2 rounded-full bg-emerald-glow anim-pulse-slow shadow-[0_0_12px_rgba(110,231,183,0.9)]" />
           <div>
             <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">
               {phase === 'finished' ? 'Tournament concluded' : isPaused ? 'Paused' : 'Live'}
@@ -107,38 +134,47 @@ export default function Dashboard() {
             <div className="font-display text-lg text-white">{config.name}</div>
           </div>
         </div>
-        <div className="flex items-center gap-3">
-          <button
-            onClick={() => setShowControls((v) => !v)}
-            className="px-4 py-2 rounded-lg border border-ink-700/60 text-ink-400 hover:text-white hover:border-glow-400/60 transition text-xs uppercase tracking-widest"
-          >
-            {showControls ? 'Hide' : 'Show'} controls
-          </button>
-          {config.addOnEnabled && (
+        <div className="flex items-center gap-4">
+          <div className="text-right">
+            <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Stockholm</div>
+            <div className="font-display tabular-nums text-2xl text-white">{sthlmNow}</div>
+          </div>
+          <div className={`text-right border-l border-ink-700/40 pl-4 ${cutoffSoon ? 'text-rose-glow' : rebuyOpen ? 'text-glow-400' : 'text-ink-400'}`}>
+            <div className="text-[10px] uppercase tracking-[0.4em] opacity-80">Rebuy window</div>
+            <div className="font-display text-sm">{cutoffLabel}</div>
+          </div>
+          <div className="flex items-center gap-2">
             <button
-              onClick={reopenCheckpoint}
-              className="px-4 py-2 rounded-lg border border-gold-500/40 text-gold-400 hover:bg-gold-500/10 transition text-xs uppercase tracking-widest"
+              onClick={toggleFs}
+              className="px-4 py-2 rounded-lg border border-ink-700/60 text-ink-400 hover:text-white hover:border-glow-400/60 transition text-xs uppercase tracking-widest"
+              title="Toggle fullscreen"
             >
-              Add-on checkpoint
+              {isFs ? '⤢ Exit FS' : '⤡ Fullscreen'}
             </button>
-          )}
-          <button
-            onClick={() => {
-              if (confirm('Reset tournament back to setup? Players are kept.')) resetTournament();
-            }}
-            className="px-4 py-2 rounded-lg border border-rose-glow/40 text-rose-glow hover:bg-rose-glow/10 transition text-xs uppercase tracking-widest"
-          >
-            Reset
-          </button>
+            <button
+              onClick={() => setShowControls((v) => !v)}
+              className="px-4 py-2 rounded-lg border border-ink-700/60 text-ink-400 hover:text-white hover:border-glow-400/60 transition text-xs uppercase tracking-widest"
+            >
+              {showControls ? 'Hide' : 'Show'} controls
+            </button>
+            <button
+              onClick={() => {
+                if (confirm('Reset tournament back to setup? Players are kept.')) resetTournament();
+              }}
+              className="px-4 py-2 rounded-lg border border-rose-glow/40 text-rose-glow hover:bg-rose-glow/10 transition text-xs uppercase tracking-widest"
+            >
+              Reset
+            </button>
+          </div>
         </div>
       </header>
 
       {/* MAIN GRID */}
       <main className="flex-1 grid grid-cols-12 gap-6 p-6 overflow-hidden">
-        {/* LEFT: BLINDS + TIMER */}
+        {/* LEFT: BLINDS + TIMER + CONTRIBUTIONS */}
         <section className="col-span-12 lg:col-span-8 flex flex-col gap-6 min-h-0">
           {/* TIMER */}
-          <div className={`glass rounded-3xl px-10 py-8 flex flex-col items-center justify-center relative overflow-hidden ${isBreak ? 'ring-gold' : 'ring-glow'}`}>
+          <div className={`glass rounded-3xl px-10 py-6 flex flex-col items-center justify-center relative overflow-hidden ${isBreak ? 'ring-gold' : 'ring-glow'}`}>
             <AnimatePresence>
               {levelFlash && (
                 <motion.div
@@ -158,13 +194,13 @@ export default function Dashboard() {
               initial={{ scale: 0.95, opacity: 0.6 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.4 }}
-              className={`font-display font-bold tabular-nums text-[clamp(6rem,15vw,12rem)] leading-none ${
+              className={`font-display font-bold tabular-nums text-[clamp(5rem,13vw,11rem)] leading-none ${
                 urgent ? 'anim-blink-urgent' : isBreak ? 'text-gold-glow text-gold-300' : 'text-glow text-white'
               }`}
             >
               {formatTime(remainingMs)}
             </motion.div>
-            <div className="mt-4 flex items-center gap-3">
+            <div className="mt-4 flex items-center gap-3 flex-wrap justify-center">
               <button
                 onClick={isPaused ? resume : pause}
                 className={`px-6 py-3 rounded-xl font-display text-sm uppercase tracking-widest transition ${
@@ -187,35 +223,35 @@ export default function Dashboard() {
           </div>
 
           {/* BLINDS */}
-          <div className="grid grid-cols-3 gap-4 flex-1 min-h-0">
-            <div className="glass-soft rounded-2xl p-6 flex flex-col justify-between">
+          <div className="grid grid-cols-3 gap-4">
+            <div className="glass-soft rounded-2xl p-5 flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Small blind</div>
               <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5vw,5rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.smallBlind ?? 0)}
               </div>
-              <div className="text-xs text-ink-400 mt-2">chips</div>
+              <div className="text-xs text-ink-400 mt-1">chips</div>
             </div>
-            <div className="glass rounded-2xl p-6 flex flex-col justify-between ring-glow">
+            <div className="glass rounded-2xl p-5 flex flex-col justify-between ring-glow">
               <div className="text-[10px] uppercase tracking-[0.4em] text-glow-400">Big blind</div>
               <div className={`font-display font-bold tabular-nums text-[clamp(3rem,6vw,6rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.bigBlind ?? 0)}
               </div>
-              <div className="text-xs text-ink-400 mt-2">chips</div>
+              <div className="text-xs text-ink-400 mt-1">chips</div>
             </div>
-            <div className="glass-soft rounded-2xl p-6 flex flex-col justify-between">
+            <div className="glass-soft rounded-2xl p-5 flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Ante</div>
               <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5vw,5rem)] leading-none ${isBreak || !currentLevel?.ante ? 'text-ink-500' : 'text-white'}`}>
                 {isBreak || !currentLevel?.ante ? '—' : formatChips(currentLevel.ante)}
               </div>
-              <div className="text-xs text-ink-400 mt-2">chips</div>
+              <div className="text-xs text-ink-400 mt-1">chips</div>
             </div>
           </div>
 
           {/* NEXT LEVEL */}
           {nextBlind && (
-            <div className="glass-soft rounded-2xl px-6 py-4 flex items-center justify-between">
+            <div className="glass-soft rounded-xl px-5 py-3 flex items-center justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Next up</div>
-              <div className="font-display tabular-nums text-white text-lg">
+              <div className="font-display tabular-nums text-white text-base">
                 {nextBlind.isBreak ? (
                   <span className="text-gold-400">▸ Break · {nextBlind.durationMin}m</span>
                 ) : (
@@ -236,9 +272,97 @@ export default function Dashboard() {
               </div>
             </div>
           )}
+
+          {/* CONTRIBUTIONS — BIG */}
+          <div className="glass rounded-2xl p-5 flex-1 min-h-0 flex flex-col">
+            <div className="flex items-center justify-between mb-3">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Contributions</div>
+                <div className="text-xs text-ink-400">
+                  Shown as multiples of min buy-in ({config.buyInKr} {config.currency})
+                </div>
+              </div>
+              <div className="text-right">
+                <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Total in</div>
+                <div className="font-display tabular-nums text-2xl text-white">
+                  {pool.toLocaleString()} <span className="text-base text-ink-400">{config.currency}</span>
+                </div>
+              </div>
+            </div>
+            <ul className="space-y-2 overflow-y-auto pr-1 flex-1">
+              {players.map((p) => {
+                const contrib = playerContribution(config, p);
+                const mult = playerContributionMultiples(config, p);
+                return (
+                  <li
+                    key={p.id}
+                    className={`flex items-center gap-4 rounded-xl px-4 py-3 border transition ${
+                      p.eliminated
+                        ? 'bg-ink-900/30 border-ink-700/30 opacity-60'
+                        : 'bg-ink-900/60 border-ink-700/50'
+                    }`}
+                  >
+                    <div className="flex-1 min-w-0 flex items-center gap-3">
+                      <div className={`font-display text-2xl truncate ${p.eliminated ? 'line-through text-ink-400' : 'text-white'}`}>
+                        {p.name}
+                      </div>
+                      {p.finishPosition && (
+                        <span className="text-sm text-gold-400 font-display">#{p.finishPosition}</span>
+                      )}
+                    </div>
+                    <div className="text-right">
+                      <div className="font-display tabular-nums text-3xl text-white leading-none">
+                        {formatMultiples(mult)}
+                        <span className="text-ink-400 text-xl ml-3 tabular-nums">
+                          {contrib.toLocaleString()} {config.currency}
+                        </span>
+                      </div>
+                      {p.rebuys.length > 0 && (
+                        <div className="text-[10px] uppercase tracking-widest text-glow-400 mt-1">
+                          {p.rebuys.length}× rebuy · +{playerRebuyTotal(p).toLocaleString()} {config.currency}
+                        </div>
+                      )}
+                    </div>
+                    <div className="flex items-center gap-1">
+                      {p.eliminated ? (
+                        <button
+                          onClick={() => unEliminate(p.id)}
+                          className="px-3 py-2 rounded text-sm text-ink-400 hover:text-emerald-glow"
+                          title="Bring back"
+                        >↺</button>
+                      ) : (
+                        <>
+                          <button
+                            onClick={() => handleRebuy(p.id, p.name)}
+                            disabled={!rebuyOpen}
+                            className="px-3 py-2 rounded-lg text-xs uppercase tracking-widest font-semibold border border-glow-500/40 text-glow-400 hover:bg-glow-500/10 disabled:opacity-30 disabled:cursor-not-allowed"
+                            title={rebuyOpen ? 'Rebuy' : 'Rebuys are closed'}
+                          >
+                            + Rebuy
+                          </button>
+                          {p.rebuys.length > 0 && (
+                            <button
+                              onClick={() => undoLastRebuy(p.id)}
+                              className="px-2 py-2 text-xs text-ink-400 hover:text-rose-glow"
+                              title="Undo last rebuy"
+                            >−</button>
+                          )}
+                          <button
+                            onClick={() => eliminate(p.id)}
+                            className="px-3 py-2 rounded text-sm text-ink-400 hover:text-rose-glow"
+                            title="Eliminate"
+                          >✕</button>
+                        </>
+                      )}
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          </div>
         </section>
 
-        {/* RIGHT: PRIZE POOL + PLAYERS */}
+        {/* RIGHT: PRIZE POOL + PAYOUTS + STATS */}
         <section className="col-span-12 lg:col-span-4 flex flex-col gap-6 min-h-0">
           {/* PRIZE POOL */}
           <div className="glass rounded-3xl p-6 ring-gold">
@@ -256,8 +380,8 @@ export default function Dashboard() {
                 <div className="font-display tabular-nums text-white text-2xl">{totalRebuys}</div>
               </div>
               <div>
-                <div className="text-[10px] uppercase tracking-widest text-ink-400">Add-ons</div>
-                <div className="font-display tabular-nums text-white text-2xl">{totalAddons}</div>
+                <div className="text-[10px] uppercase tracking-widest text-ink-400">Rebuy $</div>
+                <div className="font-display tabular-nums text-white text-2xl">{totalRebuyKr}</div>
               </div>
             </div>
           </div>
@@ -265,96 +389,50 @@ export default function Dashboard() {
           {/* PAYOUTS */}
           <div className="glass-soft rounded-2xl p-5">
             <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400 mb-3">Payouts</div>
-            <ul className="space-y-2">
+            <ul className="space-y-3">
               {payouts.map((amt, idx) => (
                 <li key={idx} className="flex items-center justify-between">
-                  <span className="font-display text-lg text-gold-400">{PLACE_LABEL(idx + 1)}</span>
-                  <span className="font-display tabular-nums text-white text-xl">
-                    {amt.toLocaleString()} <span className="text-ink-400 text-sm">{config.currency}</span>
+                  <span className="font-display text-2xl text-gold-400">{PLACE_LABEL(idx + 1)}</span>
+                  <span className="font-display tabular-nums text-white text-3xl">
+                    {amt.toLocaleString()} <span className="text-ink-400 text-base">{config.currency}</span>
                   </span>
                 </li>
               ))}
             </ul>
           </div>
 
-          {/* PLAYERS */}
+          {/* TOURNAMENT BOARD */}
           <div className="glass-soft rounded-2xl p-5 flex-1 min-h-0 flex flex-col">
-            <div className="flex items-center justify-between mb-3">
-              <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Players & contributions</div>
-            </div>
-            <ul className="space-y-1.5 overflow-y-auto pr-1 flex-1">
-              {players.map((p) => {
-                const contrib = playerContribution(config, p);
-                const rebuysExhausted = config.rebuyLimit > 0 && p.rebuys >= config.rebuyLimit;
-                const rebuysClosed = currentLevelIndex + 1 > config.rebuyEndLevel;
-                const canRebuy = !rebuysExhausted && !rebuysClosed;
-                return (
+            <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400 mb-3">Leaderboard</div>
+            <ol className="space-y-1 text-base">
+              {[...players]
+                .sort((a, b) => {
+                  if (a.eliminated && !b.eliminated) return 1;
+                  if (!a.eliminated && b.eliminated) return -1;
+                  if (a.eliminated && b.eliminated) {
+                    return (a.finishPosition ?? 0) - (b.finishPosition ?? 0);
+                  }
+                  return 0;
+                })
+                .map((p, i) => (
                   <li
                     key={p.id}
-                    className={`flex items-center gap-3 rounded-xl px-3 py-2 border transition ${
-                      p.eliminated
-                        ? 'bg-ink-900/40 border-ink-700/30 opacity-50'
-                        : 'bg-ink-900/60 border-ink-700/50 hover:border-glow-500/40'
+                    className={`flex items-center justify-between px-3 py-1.5 rounded-lg ${
+                      p.eliminated ? 'text-ink-400' : 'text-white bg-ink-900/40'
                     }`}
                   >
-                    <div className="flex-1 min-w-0">
-                      <div className={`font-display text-base truncate ${p.eliminated ? 'line-through text-ink-400' : 'text-white'}`}>
-                        {p.name}
-                        {p.finishPosition && (
-                          <span className="ml-2 text-xs text-gold-400">#{p.finishPosition}</span>
-                        )}
-                      </div>
-                      <div className="flex items-center gap-3 text-[10px] uppercase tracking-widest text-ink-400">
-                        <span className="tabular-nums">{contrib} {config.currency}</span>
-                        {p.rebuys > 0 && <span className="text-glow-400">{p.rebuys}× rebuy</span>}
-                        {p.addOnUsed && <span className="text-gold-400">+ add-on</span>}
-                      </div>
-                    </div>
-                    <div className="flex items-center gap-1">
-                      {p.eliminated ? (
-                        <button
-                          onClick={() => unEliminate(p.id)}
-                          className="px-2 py-1 rounded text-xs text-ink-400 hover:text-emerald-glow"
-                          title="Bring back"
-                        >↺</button>
-                      ) : (
-                        <>
-                          <button
-                            onClick={() => rebuy(p.id)}
-                            disabled={!canRebuy}
-                            className="px-2 py-1 rounded text-xs border border-glow-500/40 text-glow-400 hover:bg-glow-500/10 disabled:opacity-30 disabled:cursor-not-allowed"
-                            title="Rebuy"
-                          >
-                            +rebuy
-                          </button>
-                          {p.rebuys > 0 && (
-                            <button
-                              onClick={() => undoRebuy(p.id)}
-                              className="px-1 py-1 text-xs text-ink-400 hover:text-rose-glow"
-                              title="Undo last rebuy"
-                            >−</button>
-                          )}
-                          {config.addOnEnabled && p.addOnDecision === 'pending' && (
-                            <button
-                              onClick={() => setAddOnDecision(p.id, 'accepted')}
-                              className="px-2 py-1 rounded text-xs border border-gold-500/40 text-gold-400 hover:bg-gold-500/10"
-                              title="Add-on"
-                            >
-                              +addon
-                            </button>
-                          )}
-                          <button
-                            onClick={() => eliminate(p.id)}
-                            className="px-2 py-1 rounded text-xs text-ink-400 hover:text-rose-glow"
-                            title="Eliminate"
-                          >✕</button>
-                        </>
-                      )}
-                    </div>
+                    <span className="font-display">
+                      <span className="text-ink-400 font-mono text-xs mr-2">
+                        {p.eliminated ? `#${p.finishPosition}` : `${i + 1}.`}
+                      </span>
+                      {p.name}
+                    </span>
+                    <span className="font-display tabular-nums text-sm">
+                      {p.eliminated ? 'out' : 'in'}
+                    </span>
                   </li>
-                );
-              })}
-            </ul>
+                ))}
+            </ol>
           </div>
         </section>
       </main>

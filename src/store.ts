@@ -4,9 +4,7 @@ import { persist } from 'zustand/middleware';
 export type Player = {
   id: string;
   name: string;
-  rebuys: number;
-  addOnUsed: boolean;
-  addOnDecision: 'pending' | 'accepted' | 'skipped';
+  rebuys: number[]; // amounts paid in kr (free amounts)
   eliminated: boolean;
   finishPosition: number | null;
 };
@@ -22,20 +20,17 @@ export type BlindLevel = {
 export type TournamentConfig = {
   name: string;
   currency: string;
-  buyInKr: number;
+  buyInKr: number;            // minimum buy-in (the base unit)
   startingStackChips: number;
-  rebuyKr: number;
-  rebuyChips: number;
-  rebuyLimit: number;
-  rebuyEndLevel: number;
-  addOnEnabled: boolean;
-  addOnKr: number;
-  addOnChips: number;
+  minRebuyKr: number;         // minimum free-rebuy amount
+  rebuyCutoffTime: string;    // "HH:MM" Stockholm wall clock
   payoutPercents: number[];
   blindStructure: BlindLevel[];
+  totalDurationMin: number;
+  minPerLevel: number;
 };
 
-export type Phase = 'setup' | 'running' | 'addon-checkpoint' | 'finished';
+export type Phase = 'setup' | 'running' | 'finished';
 
 type State = {
   config: TournamentConfig;
@@ -45,12 +40,10 @@ type State = {
   levelEndsAt: number | null;
   levelRemainingMs: number | null;
   isPaused: boolean;
-  checkpointShown: boolean;
 };
 
 type Actions = {
   setConfig: (c: Partial<TournamentConfig>) => void;
-  setPlayers: (p: Player[]) => void;
   addPlayer: (name: string) => void;
   removePlayer: (id: string) => void;
   renamePlayer: (id: string, name: string) => void;
@@ -61,53 +54,93 @@ type Actions = {
   prevLevel: () => void;
   addMinute: () => void;
   subMinute: () => void;
-  rebuy: (id: string) => void;
-  undoRebuy: (id: string) => void;
-  setAddOnDecision: (id: string, d: 'accepted' | 'skipped') => void;
+  rebuy: (id: string, amountKr: number) => void;
+  undoLastRebuy: (id: string) => void;
   eliminate: (id: string) => void;
   unEliminate: (id: string) => void;
-  closeCheckpoint: () => void;
-  reopenCheckpoint: () => void;
   resetTournament: () => void;
   fullReset: () => void;
+  regenerateBlinds: () => void;
 };
 
 const uid = () => Math.random().toString(36).slice(2, 10);
 
-const defaultBlinds: BlindLevel[] = [
-  { smallBlind: 25,   bigBlind: 50,   ante: 0,   durationMin: 15 },
-  { smallBlind: 50,   bigBlind: 100,  ante: 0,   durationMin: 15 },
-  { smallBlind: 75,   bigBlind: 150,  ante: 0,   durationMin: 15 },
-  { smallBlind: 100,  bigBlind: 200,  ante: 25,  durationMin: 15 },
-  { smallBlind: 0,    bigBlind: 0,    ante: 0,   durationMin: 10, isBreak: true },
-  { smallBlind: 150,  bigBlind: 300,  ante: 25,  durationMin: 15 },
-  { smallBlind: 200,  bigBlind: 400,  ante: 50,  durationMin: 15 },
-  { smallBlind: 300,  bigBlind: 600,  ante: 75,  durationMin: 15 },
-  { smallBlind: 400,  bigBlind: 800,  ante: 100, durationMin: 15 },
-  { smallBlind: 500,  bigBlind: 1000, ante: 100, durationMin: 15 },
-  { smallBlind: 0,    bigBlind: 0,    ante: 0,   durationMin: 10, isBreak: true },
-  { smallBlind: 700,  bigBlind: 1400, ante: 200, durationMin: 12 },
-  { smallBlind: 1000, bigBlind: 2000, ante: 200, durationMin: 12 },
-  { smallBlind: 1500, bigBlind: 3000, ante: 300, durationMin: 12 },
-  { smallBlind: 2000, bigBlind: 4000, ante: 500, durationMin: 12 },
-  { smallBlind: 3000, bigBlind: 6000, ante: 500, durationMin: 10 },
-  { smallBlind: 5000, bigBlind: 10000, ante: 1000, durationMin: 10 },
+// Slow-climb blind progression. Levels are picked from this in order; if a
+// duration needs more levels we just keep doubling the last big blind.
+const PROGRESSION: ReadonlyArray<[number, number, number]> = [
+  [25, 50, 0],
+  [50, 100, 0],
+  [75, 150, 0],
+  [100, 200, 0],
+  [150, 300, 25],
+  [200, 400, 50],
+  [300, 600, 75],
+  [400, 800, 100],
+  [500, 1000, 100],
+  [700, 1400, 200],
+  [1000, 2000, 200],
+  [1500, 3000, 300],
+  [2000, 4000, 500],
+  [3000, 6000, 500],
+  [4000, 8000, 1000],
+  [5000, 10000, 1000],
+  [7500, 15000, 1500],
+  [10000, 20000, 2000],
+  [15000, 30000, 3000],
+  [20000, 40000, 5000],
 ];
+
+export function generateBlindStructure(totalMin: number, minPerLevel: number): BlindLevel[] {
+  const totalLevelsTarget = Math.max(4, Math.round(totalMin / minPerLevel));
+  // Reserve ~10% of time for breaks
+  const breakCount = totalLevelsTarget >= 12 ? 2 : totalLevelsTarget >= 6 ? 1 : 0;
+  const playLevels = Math.max(3, totalLevelsTarget - breakCount);
+  const levels: BlindLevel[] = [];
+  for (let i = 0; i < playLevels; i++) {
+    const fromTable = PROGRESSION[Math.min(i, PROGRESSION.length - 1)];
+    let sb: number, bb: number, ante: number;
+    if (i < PROGRESSION.length) {
+      [sb, bb, ante] = fromTable;
+    } else {
+      // beyond table: keep doubling
+      const last = PROGRESSION[PROGRESSION.length - 1];
+      const factor = 2 ** (i - PROGRESSION.length + 1);
+      sb = last[0] * factor;
+      bb = last[1] * factor;
+      ante = last[2] * factor;
+    }
+    levels.push({ smallBlind: sb, bigBlind: bb, ante, durationMin: minPerLevel });
+  }
+  // insert breaks roughly evenly
+  if (breakCount > 0) {
+    const breakDuration = Math.max(8, Math.round(minPerLevel * 0.6));
+    const insertPoints: number[] = [];
+    for (let b = 1; b <= breakCount; b++) {
+      const idx = Math.round((playLevels * b) / (breakCount + 1));
+      insertPoints.push(idx);
+    }
+    let added = 0;
+    for (const ip of insertPoints) {
+      levels.splice(ip + added, 0, {
+        smallBlind: 0, bigBlind: 0, ante: 0, durationMin: breakDuration, isBreak: true,
+      });
+      added++;
+    }
+  }
+  return levels;
+}
 
 const defaultConfig: TournamentConfig = {
   name: 'Friday Night Tournament',
   currency: 'kr',
   buyInKr: 100,
   startingStackChips: 5000,
-  rebuyKr: 100,
-  rebuyChips: 5000,
-  rebuyLimit: 2,
-  rebuyEndLevel: 5,
-  addOnEnabled: true,
-  addOnKr: 100,
-  addOnChips: 7500,
+  minRebuyKr: 50,
+  rebuyCutoffTime: '22:00',
   payoutPercents: [60, 30, 10],
-  blindStructure: defaultBlinds,
+  totalDurationMin: 330, // 5.5 hours
+  minPerLevel: 20,
+  blindStructure: generateBlindStructure(330, 20),
 };
 
 const defaultPlayers: Player[] = [
@@ -115,9 +148,7 @@ const defaultPlayers: Player[] = [
 ].map((name) => ({
   id: uid(),
   name,
-  rebuys: 0,
-  addOnUsed: false,
-  addOnDecision: 'pending' as const,
+  rebuys: [],
   eliminated: false,
   finishPosition: null,
 }));
@@ -132,10 +163,8 @@ export const useStore = create<State & Actions>()(
       levelEndsAt: null,
       levelRemainingMs: null,
       isPaused: false,
-      checkpointShown: false,
 
       setConfig: (c) => set((s) => ({ config: { ...s.config, ...c } })),
-      setPlayers: (p) => set({ players: p }),
       addPlayer: (name) =>
         set((s) => ({
           players: [
@@ -143,9 +172,7 @@ export const useStore = create<State & Actions>()(
             {
               id: uid(),
               name: name.trim() || `Player ${s.players.length + 1}`,
-              rebuys: 0,
-              addOnUsed: false,
-              addOnDecision: 'pending',
+              rebuys: [],
               eliminated: false,
               finishPosition: null,
             },
@@ -153,9 +180,17 @@ export const useStore = create<State & Actions>()(
         })),
       removePlayer: (id) => set((s) => ({ players: s.players.filter((p) => p.id !== id) })),
       renamePlayer: (id, name) =>
-        set((s) => ({
-          players: s.players.map((p) => (p.id === id ? { ...p, name } : p)),
-        })),
+        set((s) => ({ players: s.players.map((p) => (p.id === id ? { ...p, name } : p)) })),
+
+      regenerateBlinds: () => {
+        const { config } = get();
+        set({
+          config: {
+            ...config,
+            blindStructure: generateBlindStructure(config.totalDurationMin, config.minPerLevel),
+          },
+        });
+      },
 
       startTournament: () => {
         const { config } = get();
@@ -166,7 +201,6 @@ export const useStore = create<State & Actions>()(
           levelEndsAt: Date.now() + first.durationMin * 60_000,
           levelRemainingMs: null,
           isPaused: false,
-          checkpointShown: false,
         });
       },
 
@@ -185,57 +219,38 @@ export const useStore = create<State & Actions>()(
         const { currentLevelIndex, config, isPaused } = get();
         const next = Math.min(currentLevelIndex + 1, config.blindStructure.length - 1);
         const dur = config.blindStructure[next].durationMin * 60_000;
-        if (isPaused) {
-          set({ currentLevelIndex: next, levelRemainingMs: dur, levelEndsAt: null });
-        } else {
-          set({ currentLevelIndex: next, levelEndsAt: Date.now() + dur, levelRemainingMs: null });
-        }
+        if (isPaused) set({ currentLevelIndex: next, levelRemainingMs: dur, levelEndsAt: null });
+        else set({ currentLevelIndex: next, levelEndsAt: Date.now() + dur, levelRemainingMs: null });
       },
       prevLevel: () => {
         const { currentLevelIndex, config, isPaused } = get();
         const prev = Math.max(currentLevelIndex - 1, 0);
         const dur = config.blindStructure[prev].durationMin * 60_000;
-        if (isPaused) {
-          set({ currentLevelIndex: prev, levelRemainingMs: dur, levelEndsAt: null });
-        } else {
-          set({ currentLevelIndex: prev, levelEndsAt: Date.now() + dur, levelRemainingMs: null });
-        }
+        if (isPaused) set({ currentLevelIndex: prev, levelRemainingMs: dur, levelEndsAt: null });
+        else set({ currentLevelIndex: prev, levelEndsAt: Date.now() + dur, levelRemainingMs: null });
       },
 
       addMinute: () => {
         const { levelEndsAt, levelRemainingMs, isPaused } = get();
-        if (isPaused && levelRemainingMs != null) {
-          set({ levelRemainingMs: levelRemainingMs + 60_000 });
-        } else if (levelEndsAt != null) {
-          set({ levelEndsAt: levelEndsAt + 60_000 });
-        }
+        if (isPaused && levelRemainingMs != null) set({ levelRemainingMs: levelRemainingMs + 60_000 });
+        else if (levelEndsAt != null) set({ levelEndsAt: levelEndsAt + 60_000 });
       },
       subMinute: () => {
         const { levelEndsAt, levelRemainingMs, isPaused } = get();
-        if (isPaused && levelRemainingMs != null) {
-          set({ levelRemainingMs: Math.max(1000, levelRemainingMs - 60_000) });
-        } else if (levelEndsAt != null) {
-          set({ levelEndsAt: Math.max(Date.now() + 1000, levelEndsAt - 60_000) });
-        }
+        if (isPaused && levelRemainingMs != null) set({ levelRemainingMs: Math.max(1000, levelRemainingMs - 60_000) });
+        else if (levelEndsAt != null) set({ levelEndsAt: Math.max(Date.now() + 1000, levelEndsAt - 60_000) });
       },
 
-      rebuy: (id) =>
+      rebuy: (id, amountKr) =>
         set((s) => ({
           players: s.players.map((p) =>
-            p.id === id ? { ...p, rebuys: p.rebuys + 1, eliminated: false } : p
+            p.id === id ? { ...p, rebuys: [...p.rebuys, amountKr], eliminated: false } : p
           ),
         })),
-      undoRebuy: (id) =>
+      undoLastRebuy: (id) =>
         set((s) => ({
           players: s.players.map((p) =>
-            p.id === id ? { ...p, rebuys: Math.max(0, p.rebuys - 1) } : p
-          ),
-        })),
-
-      setAddOnDecision: (id, d) =>
-        set((s) => ({
-          players: s.players.map((p) =>
-            p.id === id ? { ...p, addOnDecision: d, addOnUsed: d === 'accepted' } : p
+            p.id === id ? { ...p, rebuys: p.rebuys.slice(0, -1) } : p
           ),
         })),
 
@@ -256,9 +271,6 @@ export const useStore = create<State & Actions>()(
           ),
         })),
 
-      closeCheckpoint: () => set({ phase: 'running', checkpointShown: true }),
-      reopenCheckpoint: () => set({ phase: 'addon-checkpoint' }),
-
       resetTournament: () =>
         set((s) => ({
           phase: 'setup',
@@ -266,12 +278,9 @@ export const useStore = create<State & Actions>()(
           levelEndsAt: null,
           levelRemainingMs: null,
           isPaused: false,
-          checkpointShown: false,
           players: s.players.map((p) => ({
             ...p,
-            rebuys: 0,
-            addOnUsed: false,
-            addOnDecision: 'pending',
+            rebuys: [],
             eliminated: false,
             finishPosition: null,
           })),
@@ -286,39 +295,29 @@ export const useStore = create<State & Actions>()(
           levelEndsAt: null,
           levelRemainingMs: null,
           isPaused: false,
-          checkpointShown: false,
         }),
     }),
     {
-      name: 'poker-tournament-v1',
-      version: 1,
+      name: 'poker-tournament-v2',
+      version: 2,
     }
   )
 );
 
-export const computePrizePool = (
-  config: TournamentConfig,
-  players: Player[]
-): number => {
-  let pool = 0;
-  for (const p of players) {
-    pool += config.buyInKr;
-    pool += p.rebuys * config.rebuyKr;
-    if (p.addOnUsed) pool += config.addOnKr;
-  }
-  return pool;
-};
+export const playerRebuyTotal = (p: Player): number =>
+  p.rebuys.reduce((a, b) => a + b, 0);
 
-export const playerContribution = (
-  config: TournamentConfig,
-  p: Player
-): number => {
-  return config.buyInKr + p.rebuys * config.rebuyKr + (p.addOnUsed ? config.addOnKr : 0);
-};
+export const playerContribution = (config: TournamentConfig, p: Player): number =>
+  config.buyInKr + playerRebuyTotal(p);
 
-export const computePayouts = (pool: number, percents: number[]): number[] => {
-  return percents.map((pct) => Math.round((pool * pct) / 100));
-};
+export const playerContributionMultiples = (config: TournamentConfig, p: Player): number =>
+  config.buyInKr > 0 ? playerContribution(config, p) / config.buyInKr : 0;
+
+export const computePrizePool = (config: TournamentConfig, players: Player[]): number =>
+  players.reduce((acc, p) => acc + playerContribution(config, p), 0);
+
+export const computePayouts = (pool: number, percents: number[]): number[] =>
+  percents.map((pct) => Math.round((pool * pct) / 100));
 
 export const formatTime = (ms: number): string => {
   const totalSec = Math.max(0, Math.floor(ms / 1000));
@@ -331,4 +330,41 @@ export const formatChips = (n: number): string => {
   if (n >= 1_000_000) return `${(n / 1_000_000).toFixed(1).replace(/\.0$/, '')}M`;
   if (n >= 10_000) return `${(n / 1_000).toFixed(1).replace(/\.0$/, '')}k`;
   return n.toLocaleString('en-US');
+};
+
+export const formatMultiples = (x: number): string =>
+  `${(Math.round(x * 10) / 10).toFixed(1)}×`;
+
+export const stockholmHHMM = (d: Date = new Date()): string => {
+  const fmt = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Europe/Stockholm',
+    hour: '2-digit',
+    minute: '2-digit',
+    hour12: false,
+  });
+  const parts = fmt.formatToParts(d);
+  const h = parts.find((p) => p.type === 'hour')!.value;
+  const m = parts.find((p) => p.type === 'minute')!.value;
+  return `${h}:${m}`;
+};
+
+export const stockholmMinutes = (d: Date = new Date()): number => {
+  const [h, m] = stockholmHHMM(d).split(':').map(Number);
+  return h * 60 + m;
+};
+
+export const parseHHMM = (s: string): number | null => {
+  const m = s.match(/^(\d{1,2}):(\d{2})$/);
+  if (!m) return null;
+  const h = Number(m[1]);
+  const mm = Number(m[2]);
+  if (h > 23 || mm > 59) return null;
+  return h * 60 + mm;
+};
+
+export const minutesUntilCutoff = (cutoff: string, now: Date = new Date()): number | null => {
+  const c = parseHHMM(cutoff);
+  if (c == null) return null;
+  const n = stockholmMinutes(now);
+  return c - n;
 };
