@@ -77,7 +77,6 @@ export default function Dashboard() {
   const totalRebuyKr = players.reduce((acc, p) => acc + playerRebuyTotal(p), 0);
   const alive = players.filter((p) => !p.eliminated).length;
 
-  // level-end transition
   const [levelFlash, setLevelFlash] = useState(false);
   useEffect(() => {
     if (!isPaused && levelEndsAt != null && remainingMs <= 0 && phase === 'running') {
@@ -98,7 +97,6 @@ export default function Dashboard() {
   const urgent = !isPaused && remainingMs > 0 && remainingMs < 60_000;
   const isBreak = currentLevel?.isBreak;
 
-  // Stockholm clock + cutoff
   const sthlmNow = stockholmHHMM(new Date(now));
   const minsToCutoff = minutesUntilCutoff(config.rebuyCutoffTime, new Date(now));
   const rebuyOpen = minsToCutoff != null && minsToCutoff > 0;
@@ -120,6 +118,15 @@ export default function Dashboard() {
     }
     rebuy(id, n);
   };
+
+  const sortedPlayers = [...players].sort((a, b) => {
+    if (a.eliminated && !b.eliminated) return 1;
+    if (!a.eliminated && b.eliminated) return -1;
+    if (a.eliminated && b.eliminated) {
+      return (a.finishPosition ?? 0) - (b.finishPosition ?? 0);
+    }
+    return playerContribution(config, b) - playerContribution(config, a);
+  });
 
   return (
     <div className="h-full w-full flex flex-col">
@@ -171,10 +178,10 @@ export default function Dashboard() {
 
       {/* MAIN GRID */}
       <main className="flex-1 grid grid-cols-12 gap-6 p-6 overflow-hidden">
-        {/* LEFT: BLINDS + TIMER + CONTRIBUTIONS */}
-        <section className="col-span-12 lg:col-span-8 flex flex-col gap-6 min-h-0">
+        {/* LEFT: TIMER + BLINDS */}
+        <section className="col-span-12 lg:col-span-7 flex flex-col gap-6 min-h-0">
           {/* TIMER */}
-          <div className={`glass rounded-3xl px-10 py-6 flex flex-col items-center justify-center relative overflow-hidden ${isBreak ? 'ring-gold' : 'ring-glow'}`}>
+          <div className={`glass rounded-3xl px-10 py-8 flex flex-col items-center justify-center relative overflow-hidden ${isBreak ? 'ring-gold' : 'ring-glow'}`}>
             <AnimatePresence>
               {levelFlash && (
                 <motion.div
@@ -186,7 +193,7 @@ export default function Dashboard() {
                 />
               )}
             </AnimatePresence>
-            <div className="text-xs uppercase tracking-[0.5em] text-ink-400 mb-2">
+            <div className="text-xs uppercase tracking-[0.5em] text-ink-400 mb-3">
               {isBreak ? 'Break' : `Level ${currentLevelIndex + 1} of ${config.blindStructure.length}`}
             </div>
             <motion.div
@@ -194,13 +201,13 @@ export default function Dashboard() {
               initial={{ scale: 0.95, opacity: 0.6 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.4 }}
-              className={`font-display font-bold tabular-nums text-[clamp(5rem,13vw,11rem)] leading-none ${
+              className={`font-display font-bold tabular-nums text-[clamp(6rem,14vw,12rem)] leading-none ${
                 urgent ? 'anim-blink-urgent' : isBreak ? 'text-gold-glow text-gold-300' : 'text-glow text-white'
               }`}
             >
               {formatTime(remainingMs)}
             </motion.div>
-            <div className="mt-4 flex items-center gap-3 flex-wrap justify-center">
+            <div className="mt-5 flex items-center gap-3 flex-wrap justify-center">
               <button
                 onClick={isPaused ? resume : pause}
                 className={`px-6 py-3 rounded-xl font-display text-sm uppercase tracking-widest transition ${
@@ -223,35 +230,35 @@ export default function Dashboard() {
           </div>
 
           {/* BLINDS */}
-          <div className="grid grid-cols-3 gap-4">
-            <div className="glass-soft rounded-2xl p-5 flex flex-col justify-between">
+          <div className="grid grid-cols-3 gap-4 flex-1 min-h-0">
+            <div className="glass-soft rounded-2xl p-6 flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Small blind</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5vw,5rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
+              <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5.5vw,5.5rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.smallBlind ?? 0)}
               </div>
-              <div className="text-xs text-ink-400 mt-1">chips</div>
+              <div className="text-xs text-ink-400 mt-2">chips</div>
             </div>
-            <div className="glass rounded-2xl p-5 flex flex-col justify-between ring-glow">
+            <div className="glass rounded-2xl p-6 flex flex-col justify-between ring-glow">
               <div className="text-[10px] uppercase tracking-[0.4em] text-glow-400">Big blind</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(3rem,6vw,6rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
+              <div className={`font-display font-bold tabular-nums text-[clamp(3rem,7vw,7rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.bigBlind ?? 0)}
               </div>
-              <div className="text-xs text-ink-400 mt-1">chips</div>
+              <div className="text-xs text-ink-400 mt-2">chips</div>
             </div>
-            <div className="glass-soft rounded-2xl p-5 flex flex-col justify-between">
+            <div className="glass-soft rounded-2xl p-6 flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Ante</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5vw,5rem)] leading-none ${isBreak || !currentLevel?.ante ? 'text-ink-500' : 'text-white'}`}>
+              <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5.5vw,5.5rem)] leading-none ${isBreak || !currentLevel?.ante ? 'text-ink-500' : 'text-white'}`}>
                 {isBreak || !currentLevel?.ante ? '—' : formatChips(currentLevel.ante)}
               </div>
-              <div className="text-xs text-ink-400 mt-1">chips</div>
+              <div className="text-xs text-ink-400 mt-2">chips</div>
             </div>
           </div>
 
           {/* NEXT LEVEL */}
           {nextBlind && (
-            <div className="glass-soft rounded-xl px-5 py-3 flex items-center justify-between">
+            <div className="glass-soft rounded-2xl px-6 py-4 flex items-center justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Next up</div>
-              <div className="font-display tabular-nums text-white text-base">
+              <div className="font-display tabular-nums text-white text-lg">
                 {nextBlind.isBreak ? (
                   <span className="text-gold-400">▸ Break · {nextBlind.durationMin}m</span>
                 ) : (
@@ -272,62 +279,100 @@ export default function Dashboard() {
               </div>
             </div>
           )}
+        </section>
 
-          {/* CONTRIBUTIONS — BIG */}
+        {/* RIGHT: PRIZE POOL + PAYOUTS COMBINED, then BIG LEADERBOARD */}
+        <section className="col-span-12 lg:col-span-5 flex flex-col gap-6 min-h-0">
+          {/* PRIZE POOL + PAYOUTS COMBINED */}
+          <div className="glass rounded-3xl p-6 ring-gold">
+            <div className="flex items-end justify-between gap-4 mb-4">
+              <div>
+                <div className="text-[10px] uppercase tracking-[0.4em] text-gold-400 mb-1">Prize pool</div>
+                <div className="font-display font-bold tabular-nums text-[clamp(2.5rem,4.5vw,4rem)] leading-none text-gold-300 text-gold-glow">
+                  {pool.toLocaleString()} <span className="text-2xl text-gold-400">{config.currency}</span>
+                </div>
+              </div>
+              <div className="grid grid-cols-3 gap-3 text-center text-xs">
+                <div>
+                  <div className="text-[9px] uppercase tracking-widest text-ink-400">Alive</div>
+                  <div className="font-display tabular-nums text-white text-xl">{alive}<span className="text-ink-400 text-xs">/{players.length}</span></div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-widest text-ink-400">Rebuys</div>
+                  <div className="font-display tabular-nums text-white text-xl">{totalRebuys}</div>
+                </div>
+                <div>
+                  <div className="text-[9px] uppercase tracking-widest text-ink-400">Rebuy $</div>
+                  <div className="font-display tabular-nums text-white text-xl">{totalRebuyKr}</div>
+                </div>
+              </div>
+            </div>
+            <div className="border-t border-gold-500/20 pt-3">
+              <ul className="flex items-center justify-between gap-3 flex-wrap">
+                {payouts.map((amt, idx) => (
+                  <li key={idx} className="flex items-baseline gap-2">
+                    <span className="font-display text-gold-400 text-base">{PLACE_LABEL(idx + 1)}</span>
+                    <span className="font-display tabular-nums text-white text-2xl">
+                      {amt.toLocaleString()}
+                    </span>
+                    <span className="text-ink-400 text-xs">{config.currency}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          </div>
+
+          {/* LEADERBOARD WITH CONTRIBUTIONS — BIG */}
           <div className="glass rounded-2xl p-5 flex-1 min-h-0 flex flex-col">
             <div className="flex items-center justify-between mb-3">
               <div>
-                <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Contributions</div>
-                <div className="text-xs text-ink-400">
-                  Shown as multiples of min buy-in ({config.buyInKr} {config.currency})
-                </div>
-              </div>
-              <div className="text-right">
-                <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Total in</div>
-                <div className="font-display tabular-nums text-2xl text-white">
-                  {pool.toLocaleString()} <span className="text-base text-ink-400">{config.currency}</span>
+                <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Leaderboard</div>
+                <div className="text-[11px] text-ink-400">
+                  Contributions in multiples of min buy-in ({config.buyInKr} {config.currency})
                 </div>
               </div>
             </div>
             <ul className="space-y-2 overflow-y-auto pr-1 flex-1">
-              {players.map((p) => {
+              {sortedPlayers.map((p) => {
                 const contrib = playerContribution(config, p);
                 const mult = playerContributionMultiples(config, p);
                 return (
                   <li
                     key={p.id}
-                    className={`flex items-center gap-4 rounded-xl px-4 py-3 border transition ${
+                    className={`flex items-center gap-3 rounded-xl px-4 py-3 border transition ${
                       p.eliminated
                         ? 'bg-ink-900/30 border-ink-700/30 opacity-60'
                         : 'bg-ink-900/60 border-ink-700/50'
                     }`}
                   >
-                    <div className="flex-1 min-w-0 flex items-center gap-3">
-                      <div className={`font-display text-2xl truncate ${p.eliminated ? 'line-through text-ink-400' : 'text-white'}`}>
-                        {p.name}
-                      </div>
-                      {p.finishPosition && (
-                        <span className="text-sm text-gold-400 font-display">#{p.finishPosition}</span>
-                      )}
-                    </div>
-                    <div className="text-right">
-                      <div className="font-display tabular-nums text-3xl text-white leading-none">
-                        {formatMultiples(mult)}
-                        <span className="text-ink-400 text-xl ml-3 tabular-nums">
-                          {contrib.toLocaleString()} {config.currency}
-                        </span>
+                    <div className="flex-1 min-w-0">
+                      <div className="flex items-baseline gap-2">
+                        <div className={`font-display text-2xl truncate ${p.eliminated ? 'line-through text-ink-400' : 'text-white'}`}>
+                          {p.name}
+                        </div>
+                        {p.finishPosition && (
+                          <span className="text-sm text-gold-400 font-display">#{p.finishPosition}</span>
+                        )}
                       </div>
                       {p.rebuys.length > 0 && (
-                        <div className="text-[10px] uppercase tracking-widest text-glow-400 mt-1">
+                        <div className="text-[10px] uppercase tracking-widest text-glow-400 mt-0.5">
                           {p.rebuys.length}× rebuy · +{playerRebuyTotal(p).toLocaleString()} {config.currency}
                         </div>
                       )}
                     </div>
-                    <div className="flex items-center gap-1">
+                    <div className="text-right shrink-0">
+                      <div className="font-display tabular-nums text-3xl text-white leading-none">
+                        {formatMultiples(mult)}
+                      </div>
+                      <div className="font-display tabular-nums text-sm text-ink-400 mt-1">
+                        {contrib.toLocaleString()} {config.currency}
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
                       {p.eliminated ? (
                         <button
                           onClick={() => unEliminate(p.id)}
-                          className="px-3 py-2 rounded text-sm text-ink-400 hover:text-emerald-glow"
+                          className="px-3 py-2 rounded text-base text-ink-400 hover:text-emerald-glow"
                           title="Bring back"
                         >↺</button>
                       ) : (
@@ -349,7 +394,7 @@ export default function Dashboard() {
                           )}
                           <button
                             onClick={() => eliminate(p.id)}
-                            className="px-3 py-2 rounded text-sm text-ink-400 hover:text-rose-glow"
+                            className="px-3 py-2 rounded text-base text-ink-400 hover:text-rose-glow"
                             title="Eliminate"
                           >✕</button>
                         </>
@@ -359,80 +404,6 @@ export default function Dashboard() {
                 );
               })}
             </ul>
-          </div>
-        </section>
-
-        {/* RIGHT: PRIZE POOL + PAYOUTS + STATS */}
-        <section className="col-span-12 lg:col-span-4 flex flex-col gap-6 min-h-0">
-          {/* PRIZE POOL */}
-          <div className="glass rounded-3xl p-6 ring-gold">
-            <div className="text-[10px] uppercase tracking-[0.4em] text-gold-400 mb-1">Prize pool</div>
-            <div className="font-display font-bold tabular-nums text-[clamp(2.5rem,5vw,4.5rem)] leading-none text-gold-300 text-gold-glow">
-              {pool.toLocaleString()} <span className="text-2xl text-gold-400">{config.currency}</span>
-            </div>
-            <div className="grid grid-cols-3 gap-2 mt-5 text-center">
-              <div>
-                <div className="text-[10px] uppercase tracking-widest text-ink-400">Alive</div>
-                <div className="font-display tabular-nums text-white text-2xl">{alive}<span className="text-ink-400 text-sm">/{players.length}</span></div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-widest text-ink-400">Rebuys</div>
-                <div className="font-display tabular-nums text-white text-2xl">{totalRebuys}</div>
-              </div>
-              <div>
-                <div className="text-[10px] uppercase tracking-widest text-ink-400">Rebuy $</div>
-                <div className="font-display tabular-nums text-white text-2xl">{totalRebuyKr}</div>
-              </div>
-            </div>
-          </div>
-
-          {/* PAYOUTS */}
-          <div className="glass-soft rounded-2xl p-5">
-            <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400 mb-3">Payouts</div>
-            <ul className="space-y-3">
-              {payouts.map((amt, idx) => (
-                <li key={idx} className="flex items-center justify-between">
-                  <span className="font-display text-2xl text-gold-400">{PLACE_LABEL(idx + 1)}</span>
-                  <span className="font-display tabular-nums text-white text-3xl">
-                    {amt.toLocaleString()} <span className="text-ink-400 text-base">{config.currency}</span>
-                  </span>
-                </li>
-              ))}
-            </ul>
-          </div>
-
-          {/* TOURNAMENT BOARD */}
-          <div className="glass-soft rounded-2xl p-5 flex-1 min-h-0 flex flex-col">
-            <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400 mb-3">Leaderboard</div>
-            <ol className="space-y-1 text-base">
-              {[...players]
-                .sort((a, b) => {
-                  if (a.eliminated && !b.eliminated) return 1;
-                  if (!a.eliminated && b.eliminated) return -1;
-                  if (a.eliminated && b.eliminated) {
-                    return (a.finishPosition ?? 0) - (b.finishPosition ?? 0);
-                  }
-                  return 0;
-                })
-                .map((p, i) => (
-                  <li
-                    key={p.id}
-                    className={`flex items-center justify-between px-3 py-1.5 rounded-lg ${
-                      p.eliminated ? 'text-ink-400' : 'text-white bg-ink-900/40'
-                    }`}
-                  >
-                    <span className="font-display">
-                      <span className="text-ink-400 font-mono text-xs mr-2">
-                        {p.eliminated ? `#${p.finishPosition}` : `${i + 1}.`}
-                      </span>
-                      {p.name}
-                    </span>
-                    <span className="font-display tabular-nums text-sm">
-                      {p.eliminated ? 'out' : 'in'}
-                    </span>
-                  </li>
-                ))}
-            </ol>
           </div>
         </section>
       </main>
