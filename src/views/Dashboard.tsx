@@ -230,25 +230,18 @@ export default function Dashboard() {
           </div>
 
           {/* BLINDS */}
-          <div className="grid grid-cols-3 gap-4 flex-1 min-h-0">
+          <div className="grid grid-cols-2 gap-4 flex-1 min-h-0">
             <div className="glass-soft rounded-2xl p-6 flex flex-col justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Small blind</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5.5vw,5.5rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
+              <div className={`font-display font-bold tabular-nums text-[clamp(3rem,7vw,7rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.smallBlind ?? 0)}
               </div>
               <div className="text-xs text-ink-400 mt-2">chips</div>
             </div>
             <div className="glass rounded-2xl p-6 flex flex-col justify-between ring-glow">
               <div className="text-[10px] uppercase tracking-[0.4em] text-glow-400">Big blind</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(3rem,7vw,7rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
+              <div className={`font-display font-bold tabular-nums text-[clamp(3.5rem,8vw,8rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.bigBlind ?? 0)}
-              </div>
-              <div className="text-xs text-ink-400 mt-2">chips</div>
-            </div>
-            <div className="glass-soft rounded-2xl p-6 flex flex-col justify-between">
-              <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Ante</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5.5vw,5.5rem)] leading-none ${isBreak || !currentLevel?.ante ? 'text-ink-500' : 'text-white'}`}>
-                {isBreak || !currentLevel?.ante ? '—' : formatChips(currentLevel.ante)}
               </div>
               <div className="text-xs text-ink-400 mt-2">chips</div>
             </div>
@@ -266,12 +259,6 @@ export default function Dashboard() {
                     <span className="text-ink-400">SB</span> {formatChips(nextBlind.smallBlind)}
                     <span className="text-ink-400 mx-2">/</span>
                     <span className="text-ink-400">BB</span> {formatChips(nextBlind.bigBlind)}
-                    {nextBlind.ante > 0 && (
-                      <>
-                        <span className="text-ink-400 mx-2">·</span>
-                        <span className="text-ink-400">A</span> {formatChips(nextBlind.ante)}
-                      </>
-                    )}
                     <span className="text-ink-400 mx-2">·</span>
                     {nextBlind.durationMin}m
                   </>
@@ -322,24 +309,24 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* LEADERBOARD WITH CONTRIBUTIONS — BIG */}
-          <div className="glass rounded-2xl p-5 flex-1 min-h-0 flex flex-col">
-            <div className="flex items-center justify-between mb-3">
+          {/* POT CONTRIBUTION */}
+          <div className="glass rounded-2xl p-4 flex-1 min-h-0 flex flex-col">
+            <div className="flex items-center justify-between mb-2">
               <div>
-                <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Leaderboard</div>
-                <div className="text-[11px] text-ink-400">
-                  Contributions in multiples of min buy-in ({config.buyInKr} {config.currency})
+                <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Pot contribution</div>
+                <div className="text-[10px] text-ink-400">
+                  Multiples of min buy-in ({config.buyInKr} {config.currency})
                 </div>
               </div>
             </div>
-            <ul className="space-y-2 overflow-y-auto pr-1 flex-1">
+            <ul className="space-y-1.5 overflow-y-auto pr-1 flex-1">
               {sortedPlayers.map((p) => {
                 const contrib = playerContribution(config, p);
                 const mult = playerContributionMultiples(config, p);
                 return (
                   <li
                     key={p.id}
-                    className={`flex items-center gap-3 rounded-xl px-4 py-3 border transition ${
+                    className={`flex items-center gap-2 rounded-lg px-3 py-2 border transition ${
                       p.eliminated
                         ? 'bg-ink-900/30 border-ink-700/30 opacity-60'
                         : 'bg-ink-900/60 border-ink-700/50'
@@ -347,32 +334,32 @@ export default function Dashboard() {
                   >
                     <div className="flex-1 min-w-0">
                       <div className="flex items-baseline gap-2">
-                        <div className={`font-display text-2xl truncate ${p.eliminated ? 'line-through text-ink-400' : 'text-white'}`}>
+                        <div className={`font-display text-lg truncate ${p.eliminated ? 'line-through text-ink-400' : 'text-white'}`}>
                           {p.name}
                         </div>
                         {p.finishPosition && (
-                          <span className="text-sm text-gold-400 font-display">#{p.finishPosition}</span>
+                          <span className="text-xs text-gold-400 font-display">#{p.finishPosition}</span>
                         )}
                       </div>
                       {p.rebuys.length > 0 && (
-                        <div className="text-[10px] uppercase tracking-widest text-glow-400 mt-0.5">
+                        <div className="text-[9px] uppercase tracking-widest text-glow-400 leading-none">
                           {p.rebuys.length}× rebuy · +{playerRebuyTotal(p).toLocaleString()} {config.currency}
                         </div>
                       )}
                     </div>
                     <div className="text-right shrink-0">
-                      <div className="font-display tabular-nums text-3xl text-white leading-none">
+                      <div className="font-display tabular-nums text-2xl text-white leading-none">
                         {formatMultiples(mult)}
                       </div>
-                      <div className="font-display tabular-nums text-sm text-ink-400 mt-1">
+                      <div className="font-display tabular-nums text-xs text-ink-400">
                         {contrib.toLocaleString()} {config.currency}
                       </div>
                     </div>
-                    <div className="flex items-center gap-1 shrink-0">
+                    <div className="flex items-center gap-0.5 shrink-0">
                       {p.eliminated ? (
                         <button
                           onClick={() => unEliminate(p.id)}
-                          className="px-3 py-2 rounded text-base text-ink-400 hover:text-emerald-glow"
+                          className="px-2 py-1.5 rounded text-base text-ink-400 hover:text-emerald-glow"
                           title="Bring back"
                         >↺</button>
                       ) : (
@@ -380,7 +367,7 @@ export default function Dashboard() {
                           <button
                             onClick={() => handleRebuy(p.id, p.name)}
                             disabled={!rebuyOpen}
-                            className="px-3 py-2 rounded-lg text-xs uppercase tracking-widest font-semibold border border-glow-500/40 text-glow-400 hover:bg-glow-500/10 disabled:opacity-30 disabled:cursor-not-allowed"
+                            className="px-2 py-1.5 rounded text-[10px] uppercase tracking-widest font-semibold border border-glow-500/40 text-glow-400 hover:bg-glow-500/10 disabled:opacity-30 disabled:cursor-not-allowed"
                             title={rebuyOpen ? 'Rebuy' : 'Rebuys are closed'}
                           >
                             + Rebuy
@@ -388,13 +375,13 @@ export default function Dashboard() {
                           {p.rebuys.length > 0 && (
                             <button
                               onClick={() => undoLastRebuy(p.id)}
-                              className="px-2 py-2 text-xs text-ink-400 hover:text-rose-glow"
+                              className="px-1.5 py-1.5 text-xs text-ink-400 hover:text-rose-glow"
                               title="Undo last rebuy"
                             >−</button>
                           )}
                           <button
                             onClick={() => eliminate(p.id)}
-                            className="px-3 py-2 rounded text-base text-ink-400 hover:text-rose-glow"
+                            className="px-2 py-1.5 rounded text-sm text-ink-400 hover:text-rose-glow"
                             title="Eliminate"
                           >✕</button>
                         </>

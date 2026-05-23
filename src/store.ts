@@ -67,27 +67,27 @@ const uid = () => Math.random().toString(36).slice(2, 10);
 
 // Slow-climb blind progression. Levels are picked from this in order; if a
 // duration needs more levels we just keep doubling the last big blind.
-const PROGRESSION: ReadonlyArray<[number, number, number]> = [
-  [25, 50, 0],
-  [50, 100, 0],
-  [75, 150, 0],
-  [100, 200, 0],
-  [150, 300, 25],
-  [200, 400, 50],
-  [300, 600, 75],
-  [400, 800, 100],
-  [500, 1000, 100],
-  [700, 1400, 200],
-  [1000, 2000, 200],
-  [1500, 3000, 300],
-  [2000, 4000, 500],
-  [3000, 6000, 500],
-  [4000, 8000, 1000],
-  [5000, 10000, 1000],
-  [7500, 15000, 1500],
-  [10000, 20000, 2000],
-  [15000, 30000, 3000],
-  [20000, 40000, 5000],
+const PROGRESSION: ReadonlyArray<[number, number]> = [
+  [25, 50],
+  [50, 100],
+  [75, 150],
+  [100, 200],
+  [150, 300],
+  [200, 400],
+  [300, 600],
+  [400, 800],
+  [500, 1000],
+  [700, 1400],
+  [1000, 2000],
+  [1500, 3000],
+  [2000, 4000],
+  [3000, 6000],
+  [4000, 8000],
+  [5000, 10000],
+  [7500, 15000],
+  [10000, 20000],
+  [15000, 30000],
+  [20000, 40000],
 ];
 
 export function generateBlindStructure(totalMin: number, minPerLevel: number): BlindLevel[] {
@@ -98,18 +98,17 @@ export function generateBlindStructure(totalMin: number, minPerLevel: number): B
   const levels: BlindLevel[] = [];
   for (let i = 0; i < playLevels; i++) {
     const fromTable = PROGRESSION[Math.min(i, PROGRESSION.length - 1)];
-    let sb: number, bb: number, ante: number;
+    let sb: number, bb: number;
     if (i < PROGRESSION.length) {
-      [sb, bb, ante] = fromTable;
+      [sb, bb] = fromTable;
     } else {
       // beyond table: keep doubling
       const last = PROGRESSION[PROGRESSION.length - 1];
       const factor = 2 ** (i - PROGRESSION.length + 1);
       sb = last[0] * factor;
       bb = last[1] * factor;
-      ante = last[2] * factor;
     }
-    levels.push({ smallBlind: sb, bigBlind: bb, ante, durationMin: minPerLevel });
+    levels.push({ smallBlind: sb, bigBlind: bb, ante: 0, durationMin: minPerLevel });
   }
   // insert breaks roughly evenly
   if (breakCount > 0) {
@@ -298,8 +297,8 @@ export const useStore = create<State & Actions>()(
         }),
     }),
     {
-      name: 'poker-tournament-v2',
-      version: 2,
+      name: 'poker-tournament-v3',
+      version: 3,
     }
   )
 );

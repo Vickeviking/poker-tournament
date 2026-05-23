@@ -262,18 +262,17 @@ export default function Setup() {
               </div>
 
               <div className="space-y-2 max-h-96 overflow-y-auto pr-1">
-                <div className="grid grid-cols-[40px_1fr_1fr_1fr_1fr_40px] gap-3 text-[10px] uppercase tracking-widest text-ink-400 px-3 sticky top-0 bg-ink-900/80 backdrop-blur py-2 z-10">
+                <div className="grid grid-cols-[40px_1fr_1fr_1fr_40px] gap-3 text-[10px] uppercase tracking-widest text-ink-400 px-3 sticky top-0 bg-ink-900/80 backdrop-blur py-2 z-10">
                   <span>#</span>
                   <span>Small blind</span>
                   <span>Big blind</span>
-                  <span>Ante</span>
                   <span>Duration (min)</span>
                   <span></span>
                 </div>
                 {config.blindStructure.map((b, idx) => (
                   <div
                     key={idx}
-                    className={`grid grid-cols-[40px_1fr_1fr_1fr_1fr_40px] gap-3 items-center rounded-xl px-3 py-2 ${
+                    className={`grid grid-cols-[40px_1fr_1fr_1fr_40px] gap-3 items-center rounded-xl px-3 py-2 ${
                       b.isBreak
                         ? 'bg-gold-500/10 border border-gold-500/30'
                         : 'bg-ink-900/60 border border-ink-700/40'
@@ -281,7 +280,7 @@ export default function Setup() {
                   >
                     <span className="font-mono text-ink-400 text-sm">{idx + 1}</span>
                     {b.isBreak ? (
-                      <div className="col-span-3 font-display tracking-widest uppercase text-gold-300 text-sm">
+                      <div className="col-span-2 font-display tracking-widest uppercase text-gold-300 text-sm">
                         ▸ Break
                       </div>
                     ) : (
@@ -296,12 +295,6 @@ export default function Setup() {
                           type="number"
                           value={b.bigBlind}
                           onChange={(e) => updateBlind(idx, { bigBlind: Number(e.target.value) })}
-                          className="w-full bg-transparent text-white font-display tabular-nums focus:outline-none"
-                        />
-                        <input
-                          type="number"
-                          value={b.ante}
-                          onChange={(e) => updateBlind(idx, { ante: Number(e.target.value) })}
                           className="w-full bg-transparent text-white font-display tabular-nums focus:outline-none"
                         />
                       </>
