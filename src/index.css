@@ -5,32 +5,32 @@
   --font-display: "Space Grotesk", "Inter", system-ui, sans-serif;
   --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Consolas, monospace;
 
-  --color-ink-950: #05060a;
-  --color-ink-900: #0a0c14;
-  --color-ink-850: #0f1220;
-  --color-ink-800: #141828;
-  --color-ink-700: #1c2236;
-  --color-ink-600: #2a3150;
-  --color-ink-500: #3a4470;
-  --color-ink-400: #6b7599;
+  --color-ink-950: #1a1d2e;
+  --color-ink-900: #232742;
+  --color-ink-850: #2a2f4d;
+  --color-ink-800: #323858;
+  --color-ink-700: #3f4670;
+  --color-ink-600: #545d8a;
+  --color-ink-500: #7782ad;
+  --color-ink-400: #b5bcd8;
 
-  --color-glow-400: #7c5cff;
-  --color-glow-500: #5b3df5;
-  --color-glow-600: #4527d6;
-  --color-gold-300: #ffe28a;
-  --color-gold-400: #ffc94a;
-  --color-gold-500: #f0a82c;
-  --color-emerald-glow: #34d399;
-  --color-rose-glow: #fb7185;
-  --color-cyan-glow: #22d3ee;
+  --color-glow-400: #a78bff;
+  --color-glow-500: #8b6dff;
+  --color-glow-600: #6f4dff;
+  --color-gold-300: #ffe9a3;
+  --color-gold-400: #ffd166;
+  --color-gold-500: #f4b740;
+  --color-emerald-glow: #6ee7b7;
+  --color-rose-glow: #fda4af;
+  --color-cyan-glow: #67e8f9;
 }
 
 @layer base {
   html, body, #root {
     height: 100%;
     margin: 0;
-    background: #05060a;
-    color: #f5f6ff;
+    background: #1a1d2e;
+    color: #ffffff;
     font-family: var(--font-sans);
     -webkit-font-smoothing: antialiased;
     text-rendering: optimizeLegibility;
@@ -38,10 +38,10 @@
 
   body {
     background:
-      radial-gradient(60% 50% at 18% 10%, rgba(124, 92, 255, 0.18), transparent 70%),
-      radial-gradient(50% 40% at 100% 0%, rgba(34, 211, 238, 0.10), transparent 70%),
-      radial-gradient(40% 35% at 50% 110%, rgba(240, 168, 44, 0.10), transparent 70%),
-      #05060a;
+      radial-gradient(60% 50% at 18% 10%, rgba(167, 139, 255, 0.35), transparent 70%),
+      radial-gradient(50% 40% at 100% 0%, rgba(103, 232, 249, 0.22), transparent 70%),
+      radial-gradient(40% 35% at 50% 110%, rgba(244, 183, 64, 0.22), transparent 70%),
+      #1a1d2e;
     overflow: hidden;
   }
 
@@ -51,8 +51,8 @@
 
   ::-webkit-scrollbar { width: 10px; height: 10px; }
   ::-webkit-scrollbar-track { background: transparent; }
-  ::-webkit-scrollbar-thumb { background: rgba(124,92,255,0.25); border-radius: 8px; }
-  ::-webkit-scrollbar-thumb:hover { background: rgba(124,92,255,0.45); }
+  ::-webkit-scrollbar-thumb { background: rgba(167,139,255,0.45); border-radius: 8px; }
+  ::-webkit-scrollbar-thumb:hover { background: rgba(167,139,255,0.7); }
 }
 
 @layer utilities {
@@ -60,41 +60,41 @@
   .font-mono { font-family: var(--font-mono); }
 
   .text-glow {
-    text-shadow: 0 0 24px rgba(124,92,255,0.55), 0 0 4px rgba(124,92,255,0.7);
+    text-shadow: 0 0 28px rgba(167,139,255,0.8), 0 0 6px rgba(255,255,255,0.6);
   }
   .text-gold-glow {
-    text-shadow: 0 0 28px rgba(255,201,74,0.55), 0 0 6px rgba(255,201,74,0.8);
+    text-shadow: 0 0 32px rgba(255,209,102,0.8), 0 0 8px rgba(255,255,255,0.6);
   }
   .glass {
-    background: linear-gradient(180deg, rgba(20,24,40,0.75) 0%, rgba(10,12,20,0.85) 100%);
-    border: 1px solid rgba(124, 92, 255, 0.18);
+    background: linear-gradient(180deg, rgba(58,64,100,0.85) 0%, rgba(40,46,80,0.92) 100%);
+    border: 1px solid rgba(167, 139, 255, 0.4);
     box-shadow:
-      inset 0 1px 0 rgba(255,255,255,0.04),
-      0 30px 80px -40px rgba(0,0,0,0.8);
+      inset 0 1px 0 rgba(255,255,255,0.1),
+      0 30px 80px -40px rgba(0,0,0,0.5);
     backdrop-filter: blur(14px);
   }
   .glass-soft {
-    background: linear-gradient(180deg, rgba(20,24,40,0.55) 0%, rgba(10,12,20,0.7) 100%);
-    border: 1px solid rgba(124, 92, 255, 0.12);
+    background: linear-gradient(180deg, rgba(48,54,90,0.7) 0%, rgba(36,42,72,0.8) 100%);
+    border: 1px solid rgba(167, 139, 255, 0.25);
     backdrop-filter: blur(10px);
   }
   .ring-glow {
     box-shadow:
-      0 0 0 1px rgba(124,92,255,0.4),
-      0 0 40px rgba(124,92,255,0.35),
-      inset 0 1px 0 rgba(255,255,255,0.05);
+      0 0 0 1px rgba(167,139,255,0.6),
+      0 0 50px rgba(167,139,255,0.45),
+      inset 0 1px 0 rgba(255,255,255,0.1);
   }
   .ring-gold {
     box-shadow:
-      0 0 0 1px rgba(255,201,74,0.45),
-      0 0 40px rgba(255,201,74,0.3),
-      inset 0 1px 0 rgba(255,255,255,0.05);
+      0 0 0 1px rgba(255,209,102,0.65),
+      0 0 50px rgba(255,209,102,0.4),
+      inset 0 1px 0 rgba(255,255,255,0.1);
   }
 
   .grid-bg {
     background-image:
-      linear-gradient(rgba(124,92,255,0.06) 1px, transparent 1px),
-      linear-gradient(90deg, rgba(124,92,255,0.06) 1px, transparent 1px);
+      linear-gradient(rgba(167,139,255,0.12) 1px, transparent 1px),
+      linear-gradient(90deg, rgba(167,139,255,0.12) 1px, transparent 1px);
     background-size: 48px 48px;
   }
 
