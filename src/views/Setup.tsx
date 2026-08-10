@@ -1,6 +1,15 @@
 import { useState } from 'react';
 import { motion } from 'framer-motion';
-import { useStore, type BlindLevel, formatChips, generateBlindStructure } from '../store';
+import {
+  useStore,
+  type BlindLevel,
+  type ChipDenom,
+  formatChips,
+  generateBlindStructure,
+  startingStackChips,
+  smallestChipValue,
+} from '../store';
+import ChipDisc from '../components/ChipDisc';
 
 const NumberField = ({
   label,
@@ -96,13 +105,21 @@ export default function Setup() {
 
   const [newName, setNewName] = useState('');
 
-  const chipsPerKr = config.buyInKr > 0 ? config.startingStackChips / config.buyInKr : 0;
+  const startingStack = startingStackChips(config.chipDenoms);
+  const chipsPerKr = config.buyInKr > 0 ? startingStack / config.buyInKr : 0;
+  const smallestChip = smallestChipValue(config.chipDenoms);
 
   const setDuration = (totalMin: number, perLevel: number) => {
     setConfig({
       totalDurationMin: totalMin,
       minPerLevel: perLevel,
-      blindStructure: generateBlindStructure(totalMin, perLevel),
+      blindStructure: generateBlindStructure(totalMin, perLevel, smallestChip),
+    });
+  };
+
+  const updateChip = (id: string, patch: Partial<ChipDenom>) => {
+    setConfig({
+      chipDenoms: config.chipDenoms.map((c) => (c.id === id ? { ...c, ...patch } : c)),
     });
   };
 
@@ -184,13 +201,6 @@ export default function Setup() {
                   onChange={(v) => setConfig({ buyInKr: v })}
                 />
                 <NumberField
-                  label="Starting stack"
-                  value={config.startingStackChips}
-                  suffix="chips"
-                  step={100}
-                  onChange={(v) => setConfig({ startingStackChips: v })}
-                />
-                <NumberField
                   label="Min rebuy"
                   value={config.minRebuyKr}
                   suffix={config.currency}
@@ -206,13 +216,79 @@ export default function Setup() {
                   />
                 </label>
               </div>
-              <div className="mt-5 rounded-xl bg-ink-900/40 border border-glow-500/20 px-5 py-3 flex items-center justify-between">
-                <span className="text-xs uppercase tracking-widest text-ink-400">Chip ratio</span>
-                <span className="font-display text-xl text-white tabular-nums">
-                  <span className="text-glow-400">1 {config.currency}</span>
-                  <span className="text-ink-400 mx-2">=</span>
-                  <span>{chipsPerKr.toLocaleString('en-US', { maximumFractionDigits: 1 })} chips</span>
-                </span>
+              <div className="mt-5 grid grid-cols-1 md:grid-cols-2 gap-3">
+                <div className="rounded-xl bg-ink-900/40 border border-glow-500/20 px-5 py-3 flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-widest text-ink-400">Starting stack</span>
+                  <span className="font-display text-xl text-white tabular-nums">
+                    {formatChips(startingStack)} <span className="text-ink-400 text-sm">chips</span>
+                  </span>
+                </div>
+                <div className="rounded-xl bg-ink-900/40 border border-glow-500/20 px-5 py-3 flex items-center justify-between">
+                  <span className="text-xs uppercase tracking-widest text-ink-400">1 {config.currency} =</span>
+                  <span className="font-display text-xl text-glow-400 tabular-nums">
+                    {chipsPerKr.toLocaleString('en-US', { maximumFractionDigits: 1 })}{' '}
+                    <span className="text-ink-400 text-sm">chips</span>
+                  </span>
+                </div>
+              </div>
+            </Section>
+
+            <Section title="Chip set" subtitle="Each player gets this stack on every buy-in / proportionally on rebuys.">
+              <div className="space-y-2">
+                <div className="grid grid-cols-[44px_1fr_1fr_1fr_1fr] gap-3 text-[10px] uppercase tracking-widest text-ink-400 px-2">
+                  <span></span>
+                  <span>Color name</span>
+                  <span>Hex</span>
+                  <span>Value</span>
+                  <span>× per buy-in</span>
+                </div>
+                {config.chipDenoms.map((c) => (
+                  <div
+                    key={c.id}
+                    className="grid grid-cols-[44px_1fr_1fr_1fr_1fr] gap-3 items-center rounded-xl px-2 py-2 bg-ink-900/60 border border-ink-700/40"
+                  >
+                    <div className="flex items-center justify-center">
+                      <ChipDisc hex={c.hex} size={40} label={c.value} />
+                    </div>
+                    <input
+                      value={c.label}
+                      onChange={(e) => updateChip(c.id, { label: e.target.value })}
+                      className="bg-transparent text-white font-display focus:outline-none"
+                    />
+                    <input
+                      value={c.hex}
+                      onChange={(e) => updateChip(c.id, { hex: e.target.value })}
+                      className="bg-transparent text-ink-400 font-mono text-sm focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      value={c.value}
+                      onChange={(e) => updateChip(c.id, { value: Number(e.target.value) })}
+                      className="bg-transparent text-white font-display tabular-nums focus:outline-none"
+                    />
+                    <input
+                      type="number"
+                      value={c.countAtBuyIn}
+                      onChange={(e) => updateChip(c.id, { countAtBuyIn: Number(e.target.value) })}
+                      className="bg-transparent text-white font-display tabular-nums focus:outline-none"
+                    />
+                  </div>
+                ))}
+              </div>
+              <div className="mt-4 rounded-xl bg-ink-900/40 border border-ink-700/30 px-4 py-3">
+                <div className="text-[10px] uppercase tracking-widest text-ink-400 mb-2">Hand each player at buy-in</div>
+                <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+                  {config.chipDenoms.map((c) => (
+                    <div key={c.id} className="flex items-center gap-2">
+                      <ChipDisc hex={c.hex} size={28} />
+                      <span className="font-display text-white text-lg tabular-nums">{c.countAtBuyIn}×</span>
+                      <span className="text-ink-400 text-sm">{c.label} ({c.value})</span>
+                    </div>
+                  ))}
+                </div>
+                <div className="mt-3 text-xs text-ink-400">
+                  Smallest chip <span className="font-display text-white">{smallestChip}</span> — blinds round to multiples of this.
+                </div>
               </div>
             </Section>
 
@@ -375,7 +451,7 @@ export default function Setup() {
                 <div className="flex justify-between text-sm">
                   <span className="text-ink-400">Starting chips in play:</span>
                   <span className="font-display tabular-nums text-white">
-                    {formatChips(players.length * config.startingStackChips)}
+                    {formatChips(players.length * startingStack)}
                   </span>
                 </div>
               </div>

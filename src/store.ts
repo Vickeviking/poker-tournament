@@ -17,17 +17,25 @@ export type BlindLevel = {
   isBreak?: boolean;
 };
 
+export type ChipDenom = {
+  id: string;
+  label: string;       // e.g. "Red", "Green"
+  hex: string;         // CSS color
+  value: number;       // chip value (in chips)
+  countAtBuyIn: number;
+};
+
 export type TournamentConfig = {
   name: string;
   currency: string;
   buyInKr: number;            // minimum buy-in (the base unit)
-  startingStackChips: number;
   minRebuyKr: number;         // minimum free-rebuy amount
   rebuyCutoffTime: string;    // "HH:MM" Stockholm wall clock
   payoutPercents: number[];
   blindStructure: BlindLevel[];
   totalDurationMin: number;
   minPerLevel: number;
+  chipDenoms: ChipDenom[];
 };
 
 export type Phase = 'setup' | 'running' | 'finished';
@@ -90,11 +98,17 @@ const PROGRESSION: ReadonlyArray<[number, number]> = [
   [20000, 40000],
 ];
 
-export function generateBlindStructure(totalMin: number, minPerLevel: number): BlindLevel[] {
+export function generateBlindStructure(
+  totalMin: number,
+  minPerLevel: number,
+  smallestChip = 25
+): BlindLevel[] {
   const totalLevelsTarget = Math.max(4, Math.round(totalMin / minPerLevel));
   // Reserve ~10% of time for breaks
   const breakCount = totalLevelsTarget >= 12 ? 2 : totalLevelsTarget >= 6 ? 1 : 0;
   const playLevels = Math.max(3, totalLevelsTarget - breakCount);
+  const factor = Math.max(1, smallestChip / 25);
+  const roundTo = (n: number) => Math.round(n / smallestChip) * smallestChip;
   const levels: BlindLevel[] = [];
   for (let i = 0; i < playLevels; i++) {
     const fromTable = PROGRESSION[Math.min(i, PROGRESSION.length - 1)];
@@ -104,11 +118,16 @@ export function generateBlindStructure(totalMin: number, minPerLevel: number): B
     } else {
       // beyond table: keep doubling
       const last = PROGRESSION[PROGRESSION.length - 1];
-      const factor = 2 ** (i - PROGRESSION.length + 1);
-      sb = last[0] * factor;
-      bb = last[1] * factor;
+      const f = 2 ** (i - PROGRESSION.length + 1);
+      sb = last[0] * f;
+      bb = last[1] * f;
     }
-    levels.push({ smallBlind: sb, bigBlind: bb, ante: 0, durationMin: minPerLevel });
+    levels.push({
+      smallBlind: roundTo(sb * factor),
+      bigBlind: roundTo(bb * factor),
+      ante: 0,
+      durationMin: minPerLevel,
+    });
   }
   // insert breaks roughly evenly
   if (breakCount > 0) {
@@ -129,17 +148,25 @@ export function generateBlindStructure(totalMin: number, minPerLevel: number): B
   return levels;
 }
 
+const defaultChipDenoms: ChipDenom[] = [
+  { id: 'white', label: 'White', hex: '#f5f7ff', value: 25,   countAtBuyIn: 8 },
+  { id: 'red',   label: 'Red',   hex: '#ef4444', value: 100,  countAtBuyIn: 8 },
+  { id: 'blue',  label: 'Blue',  hex: '#3b82f6', value: 500,  countAtBuyIn: 4 },
+  { id: 'green', label: 'Green', hex: '#10b981', value: 1000, countAtBuyIn: 2 },
+];
+// Default: 8*25 + 8*100 + 4*500 + 2*1000 = 5000 chips per player
+
 const defaultConfig: TournamentConfig = {
   name: 'Friday Night Tournament',
   currency: 'kr',
   buyInKr: 100,
-  startingStackChips: 5000,
   minRebuyKr: 50,
   rebuyCutoffTime: '22:00',
   payoutPercents: [60, 30, 10],
   totalDurationMin: 330, // 5.5 hours
   minPerLevel: 20,
-  blindStructure: generateBlindStructure(330, 20),
+  blindStructure: generateBlindStructure(330, 20, 25),
+  chipDenoms: defaultChipDenoms,
 };
 
 const defaultPlayers: Player[] = [
@@ -183,10 +210,15 @@ export const useStore = create<State & Actions>()(
 
       regenerateBlinds: () => {
         const { config } = get();
+        const smallest = smallestChipValue(config.chipDenoms);
         set({
           config: {
             ...config,
-            blindStructure: generateBlindStructure(config.totalDurationMin, config.minPerLevel),
+            blindStructure: generateBlindStructure(
+              config.totalDurationMin,
+              config.minPerLevel,
+              smallest
+            ),
           },
         });
       },
@@ -297,11 +329,52 @@ export const useStore = create<State & Actions>()(
         }),
     }),
     {
-      name: 'poker-tournament-v3',
-      version: 3,
+      name: 'poker-tournament-v4',
+      version: 4,
     }
   )
 );
+
+export const startingStackChips = (denoms: ChipDenom[]): number =>
+  denoms.reduce((a, d) => a + d.value * d.countAtBuyIn, 0);
+
+export const smallestChipValue = (denoms: ChipDenom[]): number =>
+  denoms.length === 0 ? 25 : Math.min(...denoms.map((d) => d.value));
+
+export type ChipBreakdown = { denom: ChipDenom; count: number }[];
+
+// Distribute a target chip amount proportionally to the buy-in distribution
+// (preserves the "feel" of the starting stack — same color mix, just scaled).
+export function distributeChipsScaled(amountChips: number, denoms: ChipDenom[]): ChipBreakdown {
+  const base = startingStackChips(denoms);
+  if (base === 0) return denoms.map((d) => ({ denom: d, count: 0 }));
+  const ratio = amountChips / base;
+  // First pass: round counts to nearest. Then fix the residual by
+  // adjusting using the smallest denom so the total matches as closely
+  // as possible.
+  const counts = denoms.map((d) => ({
+    denom: d,
+    count: Math.max(0, Math.round(d.countAtBuyIn * ratio)),
+  }));
+  const total = counts.reduce((a, b) => a + b.count * b.denom.value, 0);
+  const diff = amountChips - total;
+  if (diff !== 0) {
+    const sorted = [...denoms].sort((a, b) => a.value - b.value);
+    const smallest = sorted[0];
+    const target = counts.find((c) => c.denom.id === smallest.id);
+    if (target) {
+      const adj = Math.round(diff / smallest.value);
+      target.count = Math.max(0, target.count + adj);
+    }
+  }
+  return counts;
+}
+
+// Convert kr to chips using the per-buy-in chip total as the base.
+export const chipsForKr = (kr: number, buyInKr: number, denoms: ChipDenom[]): number => {
+  if (buyInKr === 0) return 0;
+  return Math.round((kr / buyInKr) * startingStackChips(denoms));
+};
 
 export const playerRebuyTotal = (p: Player): number =>
   p.rebuys.reduce((a, b) => a + b, 0);

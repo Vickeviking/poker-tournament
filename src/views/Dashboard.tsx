@@ -1,4 +1,4 @@
-import { useEffect, useState, useMemo } from 'react';
+import { useEffect, useState, useMemo, useRef } from 'react';
 import { motion, AnimatePresence } from 'framer-motion';
 import {
   useStore,
@@ -12,10 +12,23 @@ import {
   formatMultiples,
   stockholmHHMM,
   minutesUntilCutoff,
+  chipsForKr,
+  distributeChipsScaled,
+  startingStackChips,
 } from '../store';
+import ChipDisc from '../components/ChipDisc';
+import { playLevelUp, warmAudio } from '../lib/sound';
 
 const PLACE_LABEL = (n: number) =>
   n === 1 ? '1st' : n === 2 ? '2nd' : n === 3 ? '3rd' : `${n}th`;
+
+const SKAL_PHRASES = [
+  'SKÅL! Blindsen höjs',
+  'Skål! Nu höjs det',
+  'Bottoms up · Blindsen höjs',
+  'Cheers · New level!',
+  'Skåla en gång · Blindsen höjs',
+];
 
 const useFullscreen = () => {
   const [isFs, setIsFs] = useState(false);
@@ -54,11 +67,18 @@ export default function Dashboard() {
 
   const [now, setNow] = useState(Date.now());
   const [showControls, setShowControls] = useState(false);
+  const [banner, setBanner] = useState<null | { idx: number; phrase: string }>(null);
+  const lastBannerIdx = useRef(currentLevelIndex);
   const { isFs, toggle: toggleFs } = useFullscreen();
 
   useEffect(() => {
     const id = setInterval(() => setNow(Date.now()), 250);
     return () => clearInterval(id);
+  }, []);
+
+  // Warm audio once dashboard mounts (mount happens after Start click — a user gesture).
+  useEffect(() => {
+    warmAudio();
   }, []);
 
   const remainingMs = isPaused
@@ -77,15 +97,23 @@ export default function Dashboard() {
   const totalRebuyKr = players.reduce((acc, p) => acc + playerRebuyTotal(p), 0);
   const alive = players.filter((p) => !p.eliminated).length;
 
-  const [levelFlash, setLevelFlash] = useState(false);
+  // Level transition: timer hits zero -> next + banner + sound
   useEffect(() => {
     if (!isPaused && levelEndsAt != null && remainingMs <= 0 && phase === 'running') {
-      setLevelFlash(true);
       nextLevel();
-      const t = setTimeout(() => setLevelFlash(false), 1600);
-      return () => clearTimeout(t);
     }
   }, [remainingMs, isPaused, levelEndsAt, phase, nextLevel]);
+
+  // Fire banner whenever currentLevelIndex changes (skipping initial mount).
+  useEffect(() => {
+    if (lastBannerIdx.current === currentLevelIndex) return;
+    lastBannerIdx.current = currentLevelIndex;
+    const phrase = SKAL_PHRASES[Math.floor(Math.random() * SKAL_PHRASES.length)];
+    setBanner({ idx: currentLevelIndex, phrase });
+    playLevelUp();
+    const t = setTimeout(() => setBanner(null), 4200);
+    return () => clearTimeout(t);
+  }, [currentLevelIndex]);
 
   const tournamentOver = alive <= 1 && players.length > 1;
   useMemo(() => {
@@ -109,13 +137,26 @@ export default function Dashboard() {
 
   const handleRebuy = (id: string, name: string) => {
     const def = String(config.minRebuyKr);
-    const raw = window.prompt(`Rebuy amount for ${name} (min ${config.minRebuyKr} ${config.currency}):`, def);
+    const raw = window.prompt(
+      `Rebuy amount for ${name} (min ${config.minRebuyKr} ${config.currency}):`,
+      def
+    );
     if (raw == null) return;
     const n = Number(raw);
     if (!Number.isFinite(n) || n < config.minRebuyKr) {
       window.alert(`Min rebuy is ${config.minRebuyKr} ${config.currency}`);
       return;
     }
+    const chips = chipsForKr(n, config.buyInKr, config.chipDenoms);
+    const breakdown = distributeChipsScaled(chips, config.chipDenoms);
+    const breakdownText = breakdown
+      .filter((b) => b.count > 0)
+      .map((b) => `${b.count}× ${b.denom.label} (${b.denom.value})`)
+      .join('\n');
+    const ok = window.confirm(
+      `${name} pays ${n} ${config.currency} for ${chips.toLocaleString()} chips.\n\nGive them:\n${breakdownText}\n\nConfirm rebuy?`
+    );
+    if (!ok) return;
     rebuy(id, n);
   };
 
@@ -127,6 +168,8 @@ export default function Dashboard() {
     }
     return playerContribution(config, b) - playerContribution(config, a);
   });
+
+  const startingStack = startingStackChips(config.chipDenoms);
 
   return (
     <div className="h-full w-full flex flex-col">
@@ -178,22 +221,11 @@ export default function Dashboard() {
 
       {/* MAIN GRID */}
       <main className="flex-1 grid grid-cols-12 gap-6 p-6 overflow-hidden">
-        {/* LEFT: TIMER + BLINDS */}
-        <section className="col-span-12 lg:col-span-7 flex flex-col gap-6 min-h-0">
+        {/* LEFT */}
+        <section className="col-span-12 lg:col-span-7 flex flex-col gap-4 min-h-0">
           {/* TIMER */}
-          <div className={`glass rounded-3xl px-10 py-8 flex flex-col items-center justify-center relative overflow-hidden ${isBreak ? 'ring-gold' : 'ring-glow'}`}>
-            <AnimatePresence>
-              {levelFlash && (
-                <motion.div
-                  initial={{ opacity: 0 }}
-                  animate={{ opacity: 1 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ duration: 0.5 }}
-                  className="absolute inset-0 bg-gradient-to-r from-glow-500/40 to-cyan-glow/30 pointer-events-none"
-                />
-              )}
-            </AnimatePresence>
-            <div className="text-xs uppercase tracking-[0.5em] text-ink-400 mb-3">
+          <div className={`glass rounded-3xl px-10 py-6 flex flex-col items-center justify-center relative overflow-hidden ${isBreak ? 'ring-gold' : 'ring-glow'}`}>
+            <div className="text-xs uppercase tracking-[0.5em] text-ink-400 mb-2">
               {isBreak ? 'Break' : `Level ${currentLevelIndex + 1} of ${config.blindStructure.length}`}
             </div>
             <motion.div
@@ -201,13 +233,13 @@ export default function Dashboard() {
               initial={{ scale: 0.95, opacity: 0.6 }}
               animate={{ scale: 1, opacity: 1 }}
               transition={{ duration: 0.4 }}
-              className={`font-display font-bold tabular-nums text-[clamp(6rem,14vw,12rem)] leading-none ${
+              className={`font-display font-bold tabular-nums text-[clamp(5rem,12vw,10rem)] leading-none ${
                 urgent ? 'anim-blink-urgent' : isBreak ? 'text-gold-glow text-gold-300' : 'text-glow text-white'
               }`}
             >
               {formatTime(remainingMs)}
             </motion.div>
-            <div className="mt-5 flex items-center gap-3 flex-wrap justify-center">
+            <div className="mt-4 flex items-center gap-3 flex-wrap justify-center">
               <button
                 onClick={isPaused ? resume : pause}
                 className={`px-6 py-3 rounded-xl font-display text-sm uppercase tracking-widest transition ${
@@ -229,29 +261,27 @@ export default function Dashboard() {
             </div>
           </div>
 
-          {/* BLINDS */}
-          <div className="grid grid-cols-2 gap-4 flex-1 min-h-0">
-            <div className="glass-soft rounded-2xl p-6 flex flex-col justify-between">
+          {/* BLINDS — compact banner row */}
+          <div className="grid grid-cols-2 gap-4">
+            <div className="glass-soft rounded-2xl px-5 py-3 flex items-center justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Small blind</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(3rem,7vw,7rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
+              <div className={`font-display font-bold tabular-nums text-[clamp(2rem,4.5vw,4rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.smallBlind ?? 0)}
               </div>
-              <div className="text-xs text-ink-400 mt-2">chips</div>
             </div>
-            <div className="glass rounded-2xl p-6 flex flex-col justify-between ring-glow">
+            <div className="glass rounded-2xl px-5 py-3 flex items-center justify-between ring-glow">
               <div className="text-[10px] uppercase tracking-[0.4em] text-glow-400">Big blind</div>
-              <div className={`font-display font-bold tabular-nums text-[clamp(3.5rem,8vw,8rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
+              <div className={`font-display font-bold tabular-nums text-[clamp(2.5rem,5vw,4.5rem)] leading-none ${isBreak ? 'text-ink-500' : 'text-white text-glow'}`}>
                 {isBreak ? '—' : formatChips(currentLevel?.bigBlind ?? 0)}
               </div>
-              <div className="text-xs text-ink-400 mt-2">chips</div>
             </div>
           </div>
 
-          {/* NEXT LEVEL */}
+          {/* NEXT UP */}
           {nextBlind && (
-            <div className="glass-soft rounded-2xl px-6 py-4 flex items-center justify-between">
+            <div className="glass-soft rounded-xl px-5 py-2 flex items-center justify-between">
               <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Next up</div>
-              <div className="font-display tabular-nums text-white text-lg">
+              <div className="font-display tabular-nums text-white text-base">
                 {nextBlind.isBreak ? (
                   <span className="text-gold-400">▸ Break · {nextBlind.durationMin}m</span>
                 ) : (
@@ -266,11 +296,45 @@ export default function Dashboard() {
               </div>
             </div>
           )}
+
+          {/* CHIP LEDGER */}
+          <div className="glass rounded-2xl p-4 flex-1 min-h-0 flex flex-col">
+            <div className="flex items-baseline justify-between mb-2">
+              <div className="text-[10px] uppercase tracking-[0.4em] text-ink-400">Chips · per buy-in</div>
+              <div className="text-xs text-ink-400">
+                Total <span className="font-display tabular-nums text-white">{formatChips(startingStack)}</span>
+              </div>
+            </div>
+            <ul className="space-y-2 overflow-y-auto pr-1 flex-1">
+              {[...config.chipDenoms]
+                .sort((a, b) => b.value - a.value)
+                .map((c) => (
+                  <li
+                    key={c.id}
+                    className="flex items-center gap-3 rounded-xl bg-ink-900/60 border border-ink-700/40 px-3 py-2"
+                  >
+                    <ChipDisc hex={c.hex} size={44} label={c.value} />
+                    <div className="flex-1">
+                      <div className="font-display text-white text-lg leading-tight">{c.label}</div>
+                      <div className="text-[10px] uppercase tracking-widest text-ink-400">
+                        Value <span className="text-white font-display tabular-nums">{c.value}</span>
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="font-display tabular-nums text-white text-2xl leading-none">
+                        {c.countAtBuyIn}<span className="text-ink-400 text-base">×</span>
+                      </div>
+                      <div className="text-[10px] uppercase tracking-widest text-ink-400">per buy-in</div>
+                    </div>
+                  </li>
+                ))}
+            </ul>
+          </div>
         </section>
 
-        {/* RIGHT: PRIZE POOL + PAYOUTS COMBINED, then BIG LEADERBOARD */}
+        {/* RIGHT */}
         <section className="col-span-12 lg:col-span-5 flex flex-col gap-6 min-h-0">
-          {/* PRIZE POOL + PAYOUTS COMBINED */}
+          {/* PRIZE POOL + PAYOUTS */}
           <div className="glass rounded-3xl p-6 ring-gold">
             <div className="flex items-end justify-between gap-4 mb-4">
               <div>
@@ -394,6 +458,47 @@ export default function Dashboard() {
           </div>
         </section>
       </main>
+
+      {/* LEVEL-UP BANNER */}
+      <AnimatePresence>
+        {banner && currentLevel && (
+          <motion.div
+            key={banner.idx}
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.4 }}
+            className="absolute inset-0 z-50 flex items-center justify-center pointer-events-none"
+          >
+            <div className="absolute inset-0 bg-ink-950/40 backdrop-blur-sm" />
+            <motion.div
+              initial={{ scale: 0.85, y: 30, opacity: 0, rotate: -1 }}
+              animate={{ scale: 1, y: 0, opacity: 1, rotate: 0 }}
+              exit={{ scale: 0.92, y: 30, opacity: 0 }}
+              transition={{ type: 'spring', stiffness: 200, damping: 18 }}
+              className="relative glass ring-gold rounded-3xl px-12 py-10 text-center max-w-3xl"
+            >
+              <div className="text-[10px] uppercase tracking-[0.6em] text-gold-400 mb-3 anim-pulse-slow">
+                🍻  Level {banner.idx + 1}
+              </div>
+              <div className="font-display font-bold text-5xl md:text-6xl text-gold-300 text-gold-glow mb-4">
+                {banner.phrase}
+              </div>
+              {!currentLevel.isBreak ? (
+                <div className="font-display tabular-nums text-3xl md:text-4xl text-white">
+                  <span className="text-ink-400 text-xl">SB</span>{' '}
+                  {formatChips(currentLevel.smallBlind)}
+                  <span className="text-ink-400 mx-3">/</span>
+                  <span className="text-ink-400 text-xl">BB</span>{' '}
+                  {formatChips(currentLevel.bigBlind)}
+                </div>
+              ) : (
+                <div className="font-display text-3xl text-gold-400">▸ Break · {currentLevel.durationMin}m</div>
+              )}
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
